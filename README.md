@@ -2,7 +2,13 @@
 
 ![A smiling fan in a hard hat holding pull requests](icons/readme-icon.png)
 
-A browser extension that tells you when it's your turn on a GitHub pull request: desktop notifications, state labels on your PRs, a "My threads" and a "Re-review" tab, a contributor-first reviewer picker, and files ticked as Viewed while you read them.
+**Turn GitHub into a command center for your pull requests.** See what needs your attention, what’s waiting on someone else, and what’s ready to merge, directly in GitHub’s PR dashboard.
+
+**[Install from the Chrome Web Store](https://chromewebstore.google.com/detail/git-your-prs-together/apgdipppmaonkcadndnopffmlaifhiil)** · [Setup and troubleshooting](INSTALL.md)
+
+- See which of your PRs have new comments, which are waiting on a reviewer, and how many reviews are waiting for you.
+- Jump to unread replies in **My threads** and find PRs that need another look in **Re-review**.
+- Choose which desktop alerts you want, including new replies, re-review requests, and PRs ready to merge.
 
 It works on **github.com** and on **GitHub Enterprise Cloud** (`yourcompany.ghe.com`); you pick which one on the options page. Self-hosted GitHub Enterprise Server isn't supported yet. It runs in Chrome, Edge, Arc, Brave and Firefox.
 
