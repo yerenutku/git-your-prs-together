@@ -9,7 +9,7 @@ A browser extension that tells you when it's your turn on a GitHub pull request.
 ## Install from a store
 - **Chrome, Arc, Brave:** the Chrome Web Store listing → **Add to Chrome**.
 - **Edge:** the Edge Add-ons listing (or the Chrome Web Store, after allowing extensions from other stores).
-- **Firefox:** the addons.mozilla.org listing → **Add to Firefox**.
+- **Firefox:** open the [Firefox Add-ons listing](https://addons.mozilla.org/en-US/firefox/addon/git-your-prs-together/) and click **Add to Firefox**.
 
 Then set it up:
 1. The options page opens by itself. Under **Your GitHub**, type `github.com` or your company's address (`yourcompany.ghe.com`) and click **Save**. If the browser asks to allow access to that site, allow it.

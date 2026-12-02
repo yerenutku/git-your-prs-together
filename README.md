@@ -1,14 +1,30 @@
 # Git Your PRs Together
 
-![A smiling fan in a hard hat holding pull requests](icons/readme-icon.png)
+**Turn GitHub into a command center for your pull requests.** See what needs your attention, what’s waiting on someone else, and what’s ready to merge.
 
-**Turn GitHub into a command center for your pull requests.** See what needs your attention, what’s waiting on someone else, and what’s ready to merge, directly in GitHub’s PR dashboard.
+**[Install for Chrome](https://chromewebstore.google.com/detail/git-your-prs-together/apgdipppmaonkcadndnopffmlaifhiil)** · **[Install for Firefox](https://addons.mozilla.org/en-US/firefox/addon/git-your-prs-together/)** · [Setup and troubleshooting](INSTALL.md)
 
-**[Install from the Chrome Web Store](https://chromewebstore.google.com/detail/git-your-prs-together/apgdipppmaonkcadndnopffmlaifhiil)** · [Setup and troubleshooting](INSTALL.md)
+![Before and after: the GitHub pull request sidebar gains PR status labels, review counts, My threads, and Re-review](docs/images/pr-dashboard-before-after.webp)
 
-- See which of your PRs have new comments, which are waiting on a reviewer, and how many reviews are waiting for you.
-- Jump to unread replies in **My threads** and find PRs that need another look in **Re-review**.
-- Choose which desktop alerts you want, including new replies, re-review requests, and PRs ready to merge.
+- **Triage your PRs.** Spot new comments, see who’s up next, and count the reviews waiting for you.
+- **Pick up where you left off.** Jump to unread replies in **My threads** and find PRs that need another look in **Re-review**.
+- **Get the alerts you want.** Choose desktop notifications for replies, re-review requests, and PRs ready to merge.
+
+<details>
+<summary>See My threads and Re-review in action</summary>
+
+![My threads shows unread replies and open conversations, and Re-review shows PRs to revisit](docs/images/threads-and-re-review.webp)
+
+The file-by-file comparison shown in Re-review uses an optional GitHub token.
+
+</details>
+
+<details>
+<summary>See how files are marked as viewed</summary>
+
+![Files changed shows files marked as Viewed and switches to pause automatic marking](docs/images/auto-viewed-files.webp)
+
+</details>
 
 It works on **github.com** and on **GitHub Enterprise Cloud** (`yourcompany.ghe.com`); you pick which one on the options page. Self-hosted GitHub Enterprise Server isn't supported yet. It runs in Chrome, Edge, Arc, Brave and Firefox.
 
@@ -137,3 +153,5 @@ The signed-in scripts (`e2e:check`, `e2e:login`, `e2e:reload`) open github.com u
 
 ## License
 [MIT](LICENSE)
+
+![A smiling fan in a hard hat holding pull requests](icons/readme-icon.png)
