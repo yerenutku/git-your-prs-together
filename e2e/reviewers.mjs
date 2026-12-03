@@ -7,7 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { chromium } from "playwright";
 import { EXT, OUT, useHost } from "./config.mjs";
-import { WEB, handle } from "./fake-github.mjs";
+import { NO_NETWORK, WEB, handle } from "./fake-github.mjs";
 
 const contributors = [
   { login: "Marco-Diaz", commits: 900, avatar: "data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==" },
@@ -34,7 +34,7 @@ const ctx = await chromium.launchPersistentContext(profile, {
   channel: "chromium",
   headless: process.env.HEADED !== "1",
   viewport: { width: 1100, height: 760 },
-  args: [`--disable-extensions-except=${EXT}`, `--load-extension=${EXT}`],
+  args: [`--disable-extensions-except=${EXT}`, `--load-extension=${EXT}`, NO_NETWORK],
 });
 await ctx.route(`${WEB}/**`, async (route) => {
   const r = route.request();
@@ -142,7 +142,7 @@ try {
 
   console.log("\nThe cached list");
   const sw = ctx.serviceWorkers()[0] || (await ctx.waitForEvent("serviceworker", { timeout: 15000 }));
-  const seed = (ageMin) => sw.evaluate(([age]) => chrome.storage.local.set({ "contribWeb:acme/app": { at: Date.now() - age * 60e3, list: [{ login: "Stale-Person", commits: 1, avatar: null }] } }), [ageMin]);
+  const seed = (ageMin) => sw.evaluate(([age]) => chrome.storage.local.set({ "contribWeb:acme/app@acme.ghe.com": { at: Date.now() - age * 60e3, list: [{ login: "Stale-Person", commits: 1, avatar: null }] } }), [ageMin]);
   const reopen = async () => {
     await page.goto(`${WEB}/acme/app/pull/50`);
     await open();

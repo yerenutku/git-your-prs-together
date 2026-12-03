@@ -31,11 +31,15 @@ export function freshWorker() {
   fs.rmSync(path.join(PROFILE, "Default", "Service Worker"), { recursive: true, force: true });
 }
 
-// Point the extension at a GitHub, the way the options page does, and wait until its page scripts are registered
-// there (before any page opens). `web` is like "https://acme.ghe.com".
+// Add a GitHub to the extension's list, the way the options page does (github.com is always on it), and wait until its
+// page scripts are registered there (before any page opens). `web` is like "https://acme.ghe.com".
 export async function useHost(sw, web) {
   await sw.evaluate(async (web) => {
-    await chrome.storage.local.set({ apiBase: GHHost.parse(web).api });
+    await migrated; // a profile from an older version
+    const list = GHHost.sources((await chrome.storage.local.get("sources")).sources);
+    const { host } = GHHost.parse(web);
+    if (!list.some((s) => s.host === host)) list.push({ host, token: "" });
+    await chrome.storage.local.set({ sources: list });
     await syncPageScripts();
   }, web);
 }

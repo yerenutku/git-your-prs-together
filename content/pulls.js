@@ -19,9 +19,9 @@
   let authored = null; // { items, total, closed, error, at }: my open PRs (closed: merged or closed, but GitHub still lists them)
   let pulsed = {}; // { "owner/repo#12": url of the newest unread comment the "new comments" marks already pulsed for }
 
-  chrome.storage.local.get(["tabCounts", "myThreads", "reApprove", "threadSeen", "rrShown", "authored", "auPulsed", "threadsOpenOnly"]).then((s) => {
+  Promise.all([GHC.store.get(["tabCounts", "myThreads", "reApprove", "threadSeen", "rrShown", "authored", "auPulsed"]), chrome.storage.local.get("threadsOpenOnly")]).then(([s, settings]) => {
     pulsed = s.auPulsed || {};
-    openOnly = s.threadsOpenOnly !== false;
+    openOnly = settings.threadsOpenOnly !== false;
     counts = s.tabCounts || {};
     threads = s.myThreads || null;
     reApprove = s.reApprove || null;
@@ -30,7 +30,8 @@
     shownMap = s.rrShown && typeof s.rrShown === "object" ? s.rrShown : {};
     apply();
   });
-  chrome.storage.onChanged.addListener((c) => {
+  chrome.storage.onChanged.addListener((all) => {
+    const c = GHC.store.changes(all);
     if (c.tabCounts) counts = c.tabCounts.newValue || {};
     if (c.myThreads) threads = c.myThreads.newValue;
     if (c.reApprove) reApprove = c.reApprove.newValue;
@@ -210,7 +211,7 @@
     else animateChange(shown, target);
     if (shown !== target) {
       shownMap = { ...shownMap, [key]: target };
-      chrome.storage.local.set({ rrShown: shownMap });
+      GHC.store.set({ rrShown: shownMap });
     }
   }
 
@@ -687,7 +688,7 @@
       const next = {};
       for (const { i, s } of auSorted(true)) if (s.fresh.length) next[i.key] = newest(s).url;
       pulsed = next;
-      chrome.storage.local.set({ auPulsed: next });
+      GHC.store.set({ auPulsed: next });
       renderAuthored();
     }, 4000); // the 3 pulses
   }

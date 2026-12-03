@@ -13,7 +13,7 @@ import os from "node:os";
 import path from "node:path";
 import { chromium } from "playwright";
 import { EXT, OUT, useHost } from "./config.mjs";
-import { API, WEB, handle, serve } from "./fake-github.mjs";
+import { API, DOTCOM, DOTCOM_API, NO_NETWORK, WEB, fulfill, serve } from "./fake-github.mjs";
 
 const ago = (min) => new Date(Date.now() - min * 60_000).toISOString();
 const ME = "me";
@@ -60,22 +60,17 @@ const ctx = await chromium.launchPersistentContext(profile, {
   channel: "chromium",
   headless: process.env.HEADED !== "1",
   viewport: { width: 1280, height: 800 },
-  args: [`--disable-extensions-except=${EXT}`, `--load-extension=${EXT}`],
+  args: [`--disable-extensions-except=${EXT}`, `--load-extension=${EXT}`, NO_NETWORK],
 });
 
 // Pages (and the content scripts' own fetches) go to the fake GitHub too.
 const routed = []; // URLs the pages (and their content scripts) asked for
-await ctx.route(`${WEB}/**`, async (route) => {
-  const r = route.request();
-  routed.push(r.url());
-  const out = handle(world, { url: r.url(), method: r.method(), body: r.postData(), headers: r.headers() });
-  if (out.redirect) return route.fulfill({ status: 302, headers: { location: WEB + out.redirect } });
-  await route.fulfill({
-    status: out.status || 200,
-    contentType: out.html != null ? "text/html" : "application/json",
-    body: out.html != null ? out.html : JSON.stringify(out.json),
+for (const origin of [WEB, DOTCOM]) {
+  await ctx.route(`${origin}/**`, async (route) => {
+    routed.push(route.request().url());
+    await fulfill(route, world);
   });
-});
+}
 
 try {
   const sw = ctx.serviceWorkers()[0] || (await ctx.waitForEvent("serviceworker", { timeout: 15000 }));
@@ -98,9 +93,9 @@ try {
       } catch {}
       if (chrome.notifications.create !== record) Object.defineProperty(chrome.notifications, "create", { value: record });
       await chrome.alarms.clearAll();
-      if (token) await chrome.storage.local.set({ token });
+      if (token) await chrome.storage.local.set({ sources: [{ host: "acme.ghe.com", token }] });
     },
-    { port: server.port, hosts: [WEB, API], token: mode === "token" ? "fake-token" : null }
+    { port: server.port, hosts: [WEB, API, DOTCOM, DOTCOM_API], token: mode === "token" ? "fake-token" : null }
   );
   await useHost(sw, WEB);
 
@@ -128,7 +123,7 @@ try {
   async function setOption(id, on) {
     const p = await ctx.newPage();
     await p.goto(`chrome-extension://${extId}/options.html`);
-    await p.waitForFunction(() => document.getElementById("host").value !== "");
+    await p.waitForFunction(() => document.querySelector(".source.extra .host")?.value);
     await p.setChecked(`#${id}`, on);
     await p.click("#save");
     await p.waitForSelector("#status:text('Saved')");
@@ -231,6 +226,37 @@ try {
     await step(`9d. ${id} off: ${label}`, change, (n) => check(9, `no notification for ${label} while ${id} is off`, allowed(n), n));
     await setOption(id, true);
   }
+
+  // ---- a second GitHub next to it ----
+  console.log("\n9e. I also work on github.com, with the same repo and PR number there");
+  world.dotcom = {
+    pageData: world.pageData,
+    me: ME,
+    mine: [{ repo: "acme/app", number: 11, title: "Open source login", headSha: "ccc1", checks: "PENDING", mergeState: "BLOCKED", comments: [], threads: [], reviews: [] }],
+  };
+  if (mode === "token") await sw.evaluate(() => chrome.storage.local.set({ sources: GHHost.sources([{ host: "github.com", token: "dotcom-token" }, { host: "acme.ghe.com", token: "fake-token" }]) }));
+  await step("9e. First poll of github.com", null, (n) => check(9, "nothing is replayed for either GitHub", none(n), n));
+  await step(
+    "9f. Gina comments on my github.com PR",
+    () => world.dotcom.mine[0].comments.push({ author: "gina", at: ago(0.03) }),
+    (n) => check(9, "notifies, and opens the comment on github.com", one(n, "gina commented on your PR", { context: "acme/app#11", url: "https://github.com/acme/app/pull/11#" }), n)
+  );
+  {
+    const st = await sw.evaluate(() => chrome.storage.local.get(["authored@github.com", "authored@acme.ghe.com"]));
+    const titles = Object.fromEntries(Object.entries(st).map(([k, v]) => [k, v.items.map((i) => i.title)]));
+    check(9, "each GitHub's PRs are kept apart", JSON.stringify(titles["authored@github.com"]) === '["Open source login"]' && titles["authored@acme.ghe.com"].includes("Add login screen") && !titles["authored@acme.ghe.com"].includes("Open source login"), titles);
+    const p = await ctx.newPage();
+    await p.goto(`${DOTCOM}/pulls/authored`);
+    await p.waitForSelector(".ghc-au-row", { timeout: 5000 }).catch(() => {});
+    const rows = await p.locator(".ghc-au-row .ghc-side-title").allInnerTexts();
+    await p.screenshot({ path: shot("0-dotcom") });
+    check(9, "a github.com page lists only github.com's PRs", JSON.stringify(rows) === '["Open source login"]', rows);
+    await p.close();
+  }
+  delete world.dotcom;
+  await sw.evaluate(async (token) => {
+    await chrome.storage.local.set({ sources: GHHost.sources(token ? [{ host: "acme.ghe.com", token }] : [{ host: "acme.ghe.com" }]) });
+  }, mode === "token" ? "fake-token" : null);
 
   // ---- what stays on the page once the notification is gone ----
   console.log("\n10. On GitHub's PR pages, after the notifications are gone");
@@ -388,7 +414,8 @@ try {
     await page.waitForTimeout(500);
     routed.length = 0;
     await poll();
-    let st = await sw.evaluate(() => chrome.storage.local.get(["authored", "myThreads"]));
+    const stored = () => sw.evaluate(() => GHHost.store("acme.ghe.com").get(["authored", "myThreads"]));
+    let st = await stored();
     check("10b", "my PRs and threads still load, without an error", st.authored?.me === ME && !st.authored?.error && st.myThreads?.me === ME && st.authored.items.some((i) => i.number === 11), { me: st.authored?.me, error: st.authored?.error });
     check("10b", "…read through the open tab", routed.some((u) => u.includes("/pulls?q=")) && routed.some((u) => u.includes("/page_data/")), routed.slice(0, 5));
 
@@ -397,17 +424,17 @@ try {
     await page.goto(`${WEB}/pulls/authored`);
     await page.waitForTimeout(500);
     const bare = await page.evaluate(() => !document.querySelector("[data-ghc-threads], #ghc-bar"));
-    await sw.evaluate(() => chrome.storage.local.remove("authored"));
+    await sw.evaluate(() => chrome.storage.local.remove("authored@acme.ghe.com"));
     routed.length = 0;
     await poll();
-    st = await sw.evaluate(() => chrome.storage.local.get("authored"));
+    st = await stored();
     check("10b2", "the tab has none of the extension's page scripts, and the data still loads through it", bare && st.authored?.me === ME && !st.authored?.error && routed.some((u) => u.includes("/pulls?q=")), { bare, me: st.authored?.me, error: st.authored?.error });
     await sw.evaluate(() => syncPageScripts());
 
     console.log("\n10c. …and no GitHub tab open: say how to fix it");
     await page.goto("about:blank");
     await poll();
-    st = await sw.evaluate(() => chrome.storage.local.get("authored"));
+    st = await stored();
     check("10c", "the error says to keep a GitHub tab open", /keep a GitHub tab open/.test(st.authored?.error || ""), st.authored?.error);
     check("10c", "the PRs from before stay listed", st.authored?.items?.some((i) => i.number === 11), st.authored?.items?.length);
 
@@ -491,7 +518,7 @@ try {
       world.merges
     );
     await page.waitForFunction(() => !document.querySelector("main li:has(a[href$='/pull/12']) .ghc-merge-btn"), null, { timeout: 8000 }).catch(() => {});
-    let st = await sw.evaluate(() => chrome.storage.local.get("authored"));
+    let st = await sw.evaluate(() => GHHost.store("acme.ghe.com").get("authored"));
     check("10d", "the extension refreshes: #12 is gone from my open PRs, though GitHub's search still lists it as open", !st.authored.items.some((i) => i.number === 12), st.authored.items.map((i) => i.number));
     await page.keyboard.press("Escape");
 
@@ -527,11 +554,11 @@ try {
   console.log("\n10f. A PR merged on GitHub while GitHub's search still lists it as open");
   world.mine.push({ repo: "acme/app", number: 15, title: "Merged on GitHub", headSha: "eee1", checks: "SUCCESS", mergeState: "CLEAN", reviewDecision: "APPROVED", comments: [], threads: [], reviews: [] });
   await poll();
-  let au = (await sw.evaluate(() => chrome.storage.local.get("authored"))).authored;
+  let au = (await sw.evaluate(() => GHHost.store("acme.ghe.com").get("authored"))).authored;
   check("10f", "while open, #15 is one of my open PRs", au.items.some((i) => i.number === 15), au.items.map((i) => i.number));
   Object.assign(mine(15), { state: "MERGED", lagging: true });
   await poll();
-  au = (await sw.evaluate(() => chrome.storage.local.get("authored"))).authored;
+  au = (await sw.evaluate(() => GHHost.store("acme.ghe.com").get("authored"))).authored;
   check(
     "10f",
     "merged, but GitHub's search still lists it: it leaves my open PRs, and isn't counted",

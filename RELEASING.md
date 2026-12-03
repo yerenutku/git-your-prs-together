@@ -9,7 +9,7 @@ Only a pushed version tag releases. Pushing to `main` never does.
    git tag v<version>
    git push origin v<version>
    ```
-3. GitHub Actions (`.github/workflows/release.yml`) runs the fake-GitHub tests. If they pass and the tag matches the version in `manifest.json`, it:
+3. GitHub Actions (`.github/workflows/release.yml`) runs the fake-GitHub tests, including a real update from the released v0.8.7 (`npm run e2e:upgrade`: configured GitHubs, tokens and settings must survive). If they pass and the tag matches the version in `manifest.json`, it:
    - builds `dist/chrome-<version>.zip` and `dist/firefox-<version>.zip` (`npm run package`);
    - creates the GitHub release `v<version>` with both zips attached;
    - submits the version to each store whose secrets are set (Chrome Web Store, Firefox Add-ons, Edge Add-ons).

@@ -1,6 +1,8 @@
 // Shared helpers for all content scripts (same isolated world).
 console.log('[companion] loaded on', location.href);
 window.GHC = {
+  // What is stored about the GitHub this page is on (host.js).
+  store: GHHost.store(location.hostname),
   repo() {
     const m = location.pathname.match(/^\/([^/]+)\/([^/]+)/);
     return m ? `${m[1]}/${m[2]}` : null;
@@ -50,8 +52,9 @@ window.GHC = {
     const loading = new Map(); // repo -> { at, p: Promise<list> }
     async function load(repo) {
       const key = `contribWeb:${repo}`;
-      const s = await chrome.storage.local.get(["repoContributors", key]);
-      const manual = s.repoContributors?.[repo];
+      const { repoContributors } = await chrome.storage.local.get("repoContributors");
+      const s = await GHC.store.get(key);
+      const manual = repoContributors?.[repo];
       if (manual?.length) return manual.map((login) => ({ login, commits: null, avatar: null }));
       if (s[key] && Date.now() - s[key].at < TTL) return s[key].list;
       let error = "GitHub is still computing them, try again in a moment";
@@ -73,7 +76,7 @@ window.GHC = {
           .filter((c) => c?.author?.login)
           .map((c) => ({ login: c.author.login, commits: c.total, avatar: c.author.avatar }))
           .sort((a, b) => b.commits - a.commits);
-        await chrome.storage.local.set({ [key]: { at: Date.now(), list } });
+        await GHC.store.set({ [key]: { at: Date.now(), list } });
         return list;
       }
       if (s[key]) return s[key].list;

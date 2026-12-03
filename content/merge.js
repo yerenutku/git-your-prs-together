@@ -131,7 +131,7 @@
       return;
     }
 
-    const { mergeMethods = {} } = await chrome.storage.local.get("mergeMethods");
+    const { mergeMethods = {} } = await GHC.store.get("mergeMethods");
     const remembered = methods.find((m) => m.name === mergeMethods[item.repo]);
     const select = el("select", "ghc-merge-method");
     select.setAttribute("aria-label", "Merge method");
@@ -202,7 +202,7 @@
         };
         if ((req.possibleCommitAuthorEmails || []).length && method !== "REBASE") body.authorEmail = req.defaultCommitAuthorEmail || "";
         await post(item, body);
-        chrome.storage.local.set({ mergeMethods: { ...mergeMethods, [item.repo]: method } });
+        GHC.store.set({ mergeMethods: { ...mergeMethods, [item.repo]: method } });
         if (pop !== mine) return;
         status.className = "ghc-merge-status ghc-merge-done";
         status.textContent = "Merged.";

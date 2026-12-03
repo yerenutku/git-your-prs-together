@@ -114,9 +114,10 @@ try {
         const fromSession = refreshFromSession;
         self.refreshFromSession = async (...a) => {
           const r = await fromSession(...a);
-          const { reApprove } = await chrome.storage.local.get("reApprove");
+          const store = GHHost.store("github.com");
+          const { reApprove } = await store.get("reApprove");
           for (const i of reApprove?.items || []) if (since[i.key]) i.since = since[i.key];
-          await chrome.storage.local.set({ reApprove });
+          await store.set({ reApprove });
           return r;
         };
         return true;
@@ -130,7 +131,7 @@ try {
   // A clean slate in this profile (only this profile's copy of the extension), then the staged PRs.
   await firstSw.evaluate(async (seen) => {
     await chrome.storage.local.clear();
-    await chrome.storage.local.set({ threadSeen: Object.fromEntries(seen.map((k) => [k, Date.now()])) });
+    await GHHost.store("github.com").set({ threadSeen: Object.fromEntries(seen.map((k) => [k, Date.now()])) });
   }, stage.seen);
   await patch(firstSw);
   await useHost(firstSw, WEB);

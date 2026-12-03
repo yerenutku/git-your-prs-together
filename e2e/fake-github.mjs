@@ -17,6 +17,7 @@
 //   picker: { company: [logins], requested: [ids] },     // PR pages get a reviewers picker that behaves like GitHub's
 //   contributors: { "owner/repo": [{ login, commits }] }, // /<repo>/graphs/contributors-data (first call: 202, computing)
 //   merges: [],          // what <pr>/page_data/merge was sent: { pr, body, nonce, contentType }; the PR is then MERGED
+//   dotcom: { me, mine, ... },   // github.com, a world of its own; without it you're signed out there
 // }
 // A merged PR stays in `mine` with state "MERGED" and lagging: true: like GitHub's, the search (and so the PR lists, their
 // counts, the token's search) keeps listing it as open for a while; only the PR's own data says it's merged.
@@ -30,6 +31,10 @@ import http from "node:http";
 
 export const WEB = "https://acme.ghe.com";
 export const API = "https://api.acme.ghe.com";
+export const DOTCOM = "https://github.com";
+export const DOTCOM_API = "https://api.github.com";
+// Keep the test browser off the network: pages are routed to the fake before DNS, the worker's fetch is redirected.
+export const NO_NETWORK = "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1";
 
 const prUrl = (p) => `${WEB}/${p.repo}/pull/${p.number}`;
 const user = (login) => ({ login, __typename: /\[bot\]$/.test(login) ? "Bot" : "User" });
@@ -141,6 +146,14 @@ function graphql(world, { query }) {
 export function handle(world, req) {
   const u = new URL(req.url);
   const path = u.pathname;
+  // github.com: translated to the tenant's addresses for world.dotcom, and the answer back.
+  if (u.origin === DOTCOM || u.origin === DOTCOM_API) {
+    const back = (s) => s.replaceAll(API, DOTCOM_API).replaceAll(WEB, DOTCOM);
+    const out = handle(world.dotcom || { signedIn: false }, { ...req, url: req.url.replace(DOTCOM_API, API).replace(DOTCOM, WEB) });
+    if (out.json) out.json = JSON.parse(back(JSON.stringify(out.json)));
+    if (out.html) out.html = back(out.html);
+    return out;
+  }
   if (u.origin === API) {
     if (path === "/user") return { json: { login: world.me } };
     if (path === "/graphql") return { json: { data: graphql(world, JSON.parse(req.body || "{}")) } };
@@ -404,6 +417,19 @@ function page(world, title, main) {
   return `<!doctype html><html><head><meta charset="utf-8"><meta name="user-login" content="${esc(world.me)}"><meta name="fetch-nonce" content="${FETCH_NONCE}"><title>${esc(title)}</title>
 <style>body{font:14px system-ui;margin:0;display:flex}aside{width:260px;padding:16px;border-right:1px solid #ddd}aside ul{list-style:none;padding:0;margin:0}aside li a{display:block;padding:6px 8px;color:#222;text-decoration:none}main{padding:16px;flex:1}.list li{padding:10px;border-bottom:1px solid #eee}</style>
 </head><body><header class="GlobalNav" style="position:fixed;top:0;left:0;right:0;height:48px;display:flex;align-items:center;padding:0 16px;background:#f6f8fa;border-bottom:1px solid #ddd;z-index:1"><div style="display:flex;align-items:center"><a href="/" aria-label="Homepage" style="display:inline-flex;width:32px;height:32px;align-items:center;justify-content:center"><svg class="octicon octicon-mark-github" width="32" height="32" viewBox="0 0 16 16"><circle cx="8" cy="8" r="8"/></svg></a></div></header><aside style="margin-top:49px"><nav><ul>${nav}</ul></nav></aside><main style="margin-top:49px">${main}</main></body></html>`;
+}
+
+// A page request answered by the fake (for Playwright's ctx.route). A redirect is done by the page itself: Playwright
+// doesn't route the request that follows a 302, which would then go to the real GitHub.
+export async function fulfill(route, world) {
+  const r = route.request();
+  let out = handle(world, { url: r.url(), method: r.method(), body: r.postData(), headers: r.headers() });
+  if (out.redirect) out = { html: `<!doctype html><script>location.replace(${JSON.stringify(out.redirect)})</script>` };
+  await route.fulfill({
+    status: out.status || 200,
+    contentType: out.html != null ? "text/html" : "application/json",
+    body: out.html != null ? out.html : JSON.stringify(out.json),
+  });
 }
 
 // A local HTTP server the extension's service worker is pointed at (its fetch is redirected here), with CORS open.

@@ -8,20 +8,35 @@
   small { color: #666; font-weight: 400; }
   h2 { margin-top: 32px; font-size: 16px; }
   .error { color: #c62828; }
+  .source { border: 1px solid #d0d7de; border-radius: 8px; padding: 12px; margin-top: 8px; }
+  .source label { margin-top: 8px; font-weight: 400; }
+  .source-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+  #addSource { margin-top: 8px; }
   #welcome { background: #f3effc; border-radius: 8px; padding: 12px 16px; }
 </style>
 <h1>Git Your PRs Together</h1>
 
-<p id="welcome" hidden><strong>Welcome!</strong> Click <strong>Save</strong> at the bottom to let the extension read GitHub. Using GitHub Enterprise Cloud? Type your company's address below first.</p>
-<label>Your GitHub
-  <small>github.com (the default), or your company's GitHub Enterprise Cloud address, like <code>yourcompany.ghe.com</code>. Self-hosted GitHub Enterprise Server isn't supported yet.</small>
-  <input id="host" type="text" placeholder="github.com" spellcheck="false" autocapitalize="off" />
-  <small id="hostError" class="error"></small>
-</label>
-<label>Personal access token
-  <small>(scopes: repo, read:user. Optional: PR data comes from GitHub's own pages with this browser's sign-in. The token is the fallback when that fails, and gives "files changed since my approval". Stored locally.)</small>
-  <input id="token" type="password" />
-</label>
+<p id="welcome" hidden><strong>Welcome!</strong> Click <strong>Save</strong> at the bottom to let the extension read GitHub. Do you also (or only) use a company GitHub? Add its address below first.</p>
+
+<h2>Your GitHubs</h2>
+<p><small>The extension works with all of them at once: each site shows its own pull requests, and notifications come from every one. Be signed in to each in this browser. A token per GitHub is optional (scopes: repo, read:user): PR data comes from GitHub's own pages with this browser's sign-in, the token is the fallback when that fails, and gives "files changed since my approval". A token is only ever sent to its own GitHub. Stored locally.</small></p>
+<div id="sources">
+  <div class="source" id="defaultSource">
+    <div class="source-head"><strong>github.com</strong> <small>default, always on</small></div>
+    <label>Personal access token (optional) <input class="token" type="password" autocomplete="off" /></label>
+  </div>
+</div>
+<template id="sourceRow">
+  <div class="source extra">
+    <div class="source-head"><strong>GitHub Enterprise Cloud</strong> <button class="remove" type="button">Remove</button></div>
+    <label>Address <input class="host" type="text" placeholder="yourcompany.ghe.com" spellcheck="false" autocapitalize="off" /></label>
+    <label>Personal access token (optional) <input class="token" type="password" autocomplete="off" /></label>
+    <small class="error"></small>
+  </div>
+</template>
+<button id="addSource" type="button">Add another GitHub</button>
+<p><small id="hostError" class="error"></small></p>
+<p><small>Your company's GitHub Enterprise Cloud address, like <code>yourcompany.ghe.com</code>. Self-hosted GitHub Enterprise Server isn't supported yet. Removing one forgets what was read from it.</small></p>
 
 <label>Assignee allow-lists
   <small>One per line: <code>owner/repo: login1, login2</code>. Repos without a line use the repo's contributors from GitHub's contributors graph (this browser's sign-in).</small>
@@ -34,7 +49,7 @@
 <p><small>Per file: each file header in "Files changed" has an "Auto" switch left of GitHub's Viewed button. Turn it off to keep that one file from being ticked automatically. Remembered per PR.</small></p>
 
 <h2>Notifications</h2>
-<p><small>Desktop notifications from the same poll as the rest of the extension (every minute, with this browser's GitHub sign-in, or the token above). Each event notifies once; nothing old is replayed when you turn a type on. Missed one? The PR lists keep showing it: "N new comments" on your PRs, a count on "My threads" and "Re-review", until you open the PR.</small></p>
+<p><small>Desktop notifications from the same poll as the rest of the extension (every minute, with this browser's GitHub sign-ins, or the tokens above). Each event notifies once; nothing old is replayed when you turn a type on. Missed one? The PR lists keep showing it: "N new comments" on your PRs, a count on "My threads" and "Re-review", until you open the PR.</small></p>
 <label><input id="nReReview" type="checkbox" /> A re-review is needed
   <small>You reviewed a PR before and someone asked you to review it again, or your approval was dismissed (usually by a new push).</small></label>
 <label><input id="nReady" type="checkbox" /> One of my PRs is ready to merge
@@ -47,7 +62,7 @@
 <p><small>Nothing pops up? In macOS System Settings → Notifications → your browser (e.g. Arc): "Allow notifications" on and the alert style set to Banners or Alerts. With "None" they only land in Notification Center.</small></p>
 
 <h2>Status</h2>
-<p id="dataStatus"><small>…</small></p>
+<div id="dataStatus"><p><small>…</small></p></div>
 <p><small>Last notifications sent:</small></p>
 <ul id="notifyLog"><li><small>none yet</small></li></ul>
 

@@ -111,7 +111,7 @@ const PARTS = {
 };
 async function prPart(x, part, settings) {
   const pr = new URL(x.permalink).pathname;
-  const id = `${pr}|${part}`;
+  const id = `${x.permalink}|${part}`; // with the host: the same repo and number can exist on two GitHubs
   const hit = webCache.get(id);
   if (PARTS[part].cached && hit && hit.updatedAt === x.updatedAt) return hit.data;
   const data = await web(pr + PARTS[part].path, settings);
@@ -188,7 +188,7 @@ const FOLLOW_RECENT_MS = 2 * 3600e3;
 const FOLLOW_EVERY_MS = 15 * 60e3;
 const FOLLOW_BATCH = 5;
 async function seenPrs(settings, me, known) {
-  const { threadSeen = {}, followCache = {} } = await chrome.storage.local.get(["threadSeen", "followCache"]);
+  const { threadSeen = {}, followCache = {} } = await settings.store.get(["threadSeen", "followCache"]);
   const now = Date.now();
   const cands = Object.entries(threadSeen)
     .filter(([k, at]) => now - at < 21 * 864e5 && !known.has(k.toLowerCase()))
@@ -224,7 +224,7 @@ async function seenPrs(settings, me, known) {
     if (item) out.push(item);
   });
   for (const k of Object.keys(followCache)) if (!threadSeen[k]) delete followCache[k];
-  await chrome.storage.local.set({ followCache });
+  await settings.store.set({ followCache });
   return out;
 }
 const settle = async (xs, f) => (await Promise.allSettled(xs.map(f))).flatMap((r) => (r.status === "fulfilled" && r.value ? [r.value] : []));
@@ -286,7 +286,7 @@ async function refreshFromSession(settings) {
 
   const at = Date.now();
   const byRepoNum = (a, b) => a.repo.localeCompare(b.repo) || a.number - b.number;
-  await chrome.storage.local.set({
+  await settings.store.set({
     authored: { me, items: authoredItems, total: mine.length - closed.length, closed, source: "session", at },
     reRequested: { me, items: reRequested, source: "session", at },
     reApprove: { me, items: reApprove.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)), source: "session", at },
