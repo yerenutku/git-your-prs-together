@@ -308,7 +308,7 @@ async function autoviewed() {
   const setOption = async (on) => {
     await openOptions();
     await options.setChecked("#avEnabled", on);
-    await options.click("#save");
+    if (await options.locator("#save").count()) await options.click("#save"); // without a Save button it saves by itself
     await options.waitForSelector("#status:text('Saved')");
   };
   await openOptions();
