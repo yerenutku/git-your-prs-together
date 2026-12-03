@@ -1,5 +1,6 @@
-// Several GitHubs: github.com is there by default (no options page on install), others are added on the options page,
-// each with its own optional token. Page scripts run on exactly those; every GitHub's data is its own; a token only
+// Several GitHubs: github.com is there by default (no options page on install), a company GitHub is added when you visit
+// it signed in (or by hand on the options page), each with its own optional token. Page scripts run on github.com and
+// *.ghe.com except those switched off; every GitHub's data is its own; a token only
 // goes to its own GitHub; removing one forgets its data; and the one-GitHub storage of 0.8 moves over without
 // notifying anything again. Against the fake GitHub (e2e/fake-github.mjs), which answers for both acme.ghe.com and
 // github.com.
@@ -16,6 +17,8 @@ const ago = (min) => new Date(Date.now() - min * 60_000).toISOString();
 const pr = (title) => ({ repo: "acme/app", number: 11, title, headSha: "aaa1", checks: "PENDING", mergeState: "BLOCKED", comments: [], threads: [], reviews: [] });
 // Signed in on the company's GitHub only; world.dotcom (github.com) comes later.
 const world = { me: "me", mine: [pr("Company login")], theirs: [], reRequested: [], dismissed: [] };
+const GHSources = (s) => s.sources || [{ host: "github.com", token: "", enabled: true }];
+const list = (s) => JSON.stringify((s || []).map(({ host, token, enabled }) => [host, token, enabled]));
 const results = [];
 let failed = 0;
 function check(what, ok, detail) {
@@ -62,8 +65,10 @@ try {
     { port: server.port, hosts: [ACME, API, DOTCOM, DOTCOM_API] }
   );
   const stored = () => sw.evaluate(() => chrome.storage.local.get(null));
-  const registered = () => sw.evaluate(async () => (await chrome.scripting.getRegisteredContentScripts()).flatMap((s) => s.matches).sort());
-  const both = JSON.stringify([`${ACME}/*`, `${DOTCOM}/*`]);
+  // [where the page scripts run, where they're kept out (switched off)]
+  const registered = () => sw.evaluate(async () => (await chrome.scripting.getRegisteredContentScripts()).flatMap((s) => [[...s.matches].sort(), [...(s.excludeMatches || [])].sort()]));
+  const everywhere = (...off) => JSON.stringify([["https://*.ghe.com/*", `${DOTCOM}/*`], off.map((o) => `${o}/*`).sort()]);
+  const both = everywhere();
   const poll = () =>
     sw.evaluate(async () => {
       self.__notes = [];
@@ -91,14 +96,71 @@ try {
   const page = await ctx.newPage();
   await page.goto(optionsUrl);
   await page.waitForLoadState();
+  // The options page checks a pasted token with its own GitHub; answered here.
+  const checked = [];
+  for (const api of [DOTCOM_API, API]) {
+    await page.route(`${api}/user`, (route) => {
+      const token = route.request().headers().authorization?.replace("Bearer ", "");
+      checked.push(`${new URL(api).host} ${token}`);
+      const cors = { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-expose-headers": "x-oauth-scopes" };
+      if (token === "wrong-token") return route.fulfill({ status: 401, headers: cors, json: {} });
+      return route.fulfill({ headers: { ...cors, "x-oauth-scopes": token === "narrow-token" ? "read:user" : "read:user, repo" }, json: { login: "octo" } });
+    });
+  }
   await page.waitForTimeout(500);
   check("opened by hand it shows no welcome", !(await page.isVisible("#welcome")), null);
-  check("github.com is listed, with no way to remove or change it", (await page.isVisible("#defaultSource")) && (await page.locator("#defaultSource button, #defaultSource input.host").count()) === 0, await page.innerHTML("#sources"));
-  check("page scripts are registered for github.com already", JSON.stringify(await registered()) === JSON.stringify([`${DOTCOM}/*`]), await registered());
+  check("github.com is listed, with no way to remove or change it", (await page.isVisible("#defaultSource")) && (await page.locator("#defaultSource .remove, #defaultSource input.host").count()) === 0, await page.innerHTML("#sources"));
+  check("page scripts are registered for github.com and any *.ghe.com already", JSON.stringify(await registered()) === both, await registered());
+  const entry = () => page.evaluate(() => [...document.querySelectorAll(".source.extra")].map((r) => [r.querySelector(".host").value, r.querySelector(".enabled").checked]));
+  check("no company entry to fill in", (await entry()).length === 0, await entry());
+  check("its Enabled switch is on", await page.isChecked("#defaultSource .enabled"), null);
   await page.screenshot({ path: path.join(OUT, "host-1-default.png"), fullPage: true });
+  console.log("\nVisiting a company GitHub: no address to type");
+  const only = list([{ host: "github.com", token: "", enabled: true }]);
+  const found = list([{ host: "github.com", token: "", enabled: true }, { host: "acme.ghe.com", token: "", enabled: true }]);
+  world.signedIn = false;
+  await visit(ACME);
+  check("its sign-in page adds nothing", list(GHSources(await stored())) === only, (await stored()).sources);
+  world.signedIn = true;
+  const first = await visit(ACME, "host-1b-visited.png");
+  check("visiting it signed in adds it, switched on", list((await stored()).sources) === found, (await stored()).sources);
+  check("its PRs are read and listed on that same visit", JSON.stringify(first.rows) === '["Company login"]', first);
+  check("the options page, already open, gets its row", JSON.stringify(await entry()) === '[["acme.ghe.com",true]]', await entry());
+  await visit(ACME);
+  check("visiting again adds it once only", list((await stored()).sources) === found, (await stored()).sources);
+  await sw.evaluate(() => chrome.storage.local.remove("sources"));
+  await page.waitForTimeout(800);
+  await page.reload();
+  await page.waitForTimeout(500);
+  await page.click("#addSource"); // the rest adds it by hand, with a token
+
+  console.log("\nPasting a token");
+  const state = (card) => page.textContent(`${card} .token-state`);
+  const type = async (card, token) => {
+    await page.fill(`${card} .token`, token);
+    await page.press(`${card} .token`, "Tab"); // leaving the box
+    // Polled from here: the extension page's CSP refuses waitForFunction's own polling.
+    for (let i = 0; i < 100 && /^(Checking.*)?$/.test(await state(card)); i++) await page.waitForTimeout(100);
+    return state(card);
+  };
+  check("an empty company entry has no token part yet", !(await page.isVisible(".source.extra .token")), null);
+  const link = await page.getAttribute("#defaultSource .create", "href");
+  check("\"Create a token\" opens GitHub's form with the name and scopes filled in", link === `${DOTCOM}/settings/tokens/new?scopes=repo,read:user&description=Git%20Your%20PRs%20Together`, link);
+  check("a good token says whose it is", /Works: signed in as octo/.test(await type("#defaultSource", "good-token")), await state("#defaultSource"));
+  check("a refused one says so", /doesn't accept this token/.test(await type("#defaultSource", "wrong-token")), await state("#defaultSource"));
+  check("one without the repo scope is warned about", /lacks the repo scope/.test(await type("#defaultSource", "narrow-token")), await state("#defaultSource"));
+  check("the save bar says there are unsaved changes, and checking saves nothing", (await page.textContent("#status")) === "Unsaved changes" && !(await stored()).sources?.[0]?.token, await page.textContent("#status"));
+  await page.click("#defaultSource .reveal");
+  check("Show shows the token", (await page.getAttribute("#defaultSource .token", "type")) === "text", null);
+  await page.fill(".source.extra .host", "acme.ghe.com");
+  await type(".source.extra", "acme-token");
+  check("each token is checked with its own GitHub only", checked.at(-1) === "api.acme.ghe.com acme-token" && checked.slice(0, -1).every((c) => c.startsWith("api.github.com ")), checked);
+  await page.screenshot({ path: path.join(OUT, "host-0-token.png"), fullPage: true });
+  await page.reload();
+  await page.waitForTimeout(500);
+  await page.click("#addSource");
 
   console.log("\nA wrong address, a duplicate");
-  await page.click("#addSource");
   await page.fill(".source.extra .host", "gitlab.com");
   await page.click("#save");
   check("another site is refused with a message", /ghe\.com/.test(await page.textContent(".source.extra .error")), await page.textContent(".source.extra .error"));
@@ -113,7 +175,7 @@ try {
   await page.click("#save");
   await page.waitForSelector("#status:text('Saved')");
   await page.screenshot({ path: path.join(OUT, "host-2-saved.png"), fullPage: true });
-  check("stores both, github.com first", JSON.stringify((await stored()).sources) === JSON.stringify([{ host: "github.com", token: "" }, { host: "acme.ghe.com", token: "acme-token" }]), (await stored()).sources);
+  check("stores both, github.com first", list((await stored()).sources) === list([{ host: "github.com", token: "", enabled: true }, { host: "acme.ghe.com", token: "acme-token", enabled: true }]), (await stored()).sources);
   check("shows the cleaned-up address", (await page.inputValue(".source.extra .host")) === "acme.ghe.com", await page.inputValue(".source.extra .host"));
   await page.waitForTimeout(500);
   check("registers the page scripts for both", JSON.stringify(await registered()) === both, await registered());
@@ -160,6 +222,40 @@ try {
   delete world.dotcom.pageData;
   await poll();
 
+  console.log("\nSwitching one off and on again");
+  const save = async () => {
+    await page.click("#save");
+    await page.waitForSelector("#status:text('Saved')");
+    await page.waitForTimeout(1800); // "Saved" has cleared again
+  };
+  await page.reload();
+  await page.uncheck(".source.extra .enabled");
+  await save();
+  let off = await stored();
+  check("off: its token and data are kept", off.sources[1].enabled === false && off.sources[1].token === "acme-token" && off["authored@acme.ghe.com"]?.items?.length === 1, off.sources);
+  check("off: no page scripts there", JSON.stringify(await registered()) === everywhere(ACME), await registered());
+  check("off: nothing is drawn there, and visiting doesn't switch it on", !(await visit(ACME)).on && (await stored()).sources[1].enabled === false, (await stored()).sources);
+  world.mine[0].comments.push({ author: "bob", at: ago(40) });
+  const at = off["authored@acme.ghe.com"].at;
+  const quiet = await poll();
+  check("off: not read and not notified", (await stored())["authored@acme.ghe.com"].at === at && quiet.length === 0, { quiet });
+  await page.reload();
+  check("off: the options page says so", /acme\.ghe\.com: Switched off/.test(await page.textContent("#dataStatus")), await page.textContent("#dataStatus"));
+  await page.screenshot({ path: path.join(OUT, "host-6-switched-off.png"), fullPage: true });
+  await page.check(".source.extra .enabled");
+  await save();
+  const replay = await poll();
+  check("on again: runs there, and what happened meanwhile isn't replayed", JSON.stringify(await registered()) === both && replay.length === 0, { replay });
+  await page.uncheck("#defaultSource .enabled");
+  await page.uncheck(".source.extra .enabled");
+  await save();
+  await poll();
+  check("both off: nothing runs on either", JSON.stringify(await registered()) === everywhere(ACME, DOTCOM) && !(await visit(ACME)).on && !(await visit(DOTCOM)).on, await registered());
+  await page.check("#defaultSource .enabled");
+  await page.check(".source.extra .enabled");
+  await save();
+  check("both back on", JSON.stringify(await registered()) === both, await registered());
+
   console.log("\nUpdating from 0.8 (one GitHub, plain storage keys)");
   world.mine[0].comments.push({ author: "alice", at: ago(30) });
   await poll(); // recorded as notified
@@ -173,7 +269,7 @@ try {
     return Object.keys(plain);
   });
   let s = await stored();
-  check("the old GitHub and its token are in the list, next to github.com", JSON.stringify(s.sources) === JSON.stringify([{ host: "github.com", token: "" }, { host: "acme.ghe.com", token: "acme-token" }]), s.sources);
+  check("the old GitHub and its token are in the list, next to github.com, both switched on", list(s.sources) === list([{ host: "github.com", token: "", enabled: true }, { host: "acme.ghe.com", token: "acme-token", enabled: true }]), s.sources);
   check("its data moved under its host", old.length > 3 && old.every((k) => `${k}@acme.ghe.com` in s && !(k in s)) && !("apiBase" in s) && !("token" in s), { old, now: Object.keys(s) });
   world.dotcom = undefined;
   const again = await poll();
@@ -194,17 +290,19 @@ try {
 
   console.log("\nRemoving acme.ghe.com");
   await page.reload();
+  await page.check("#defaultSource .enabled");
   await page.click(".source.extra .remove");
   await page.click("#save");
   await page.waitForSelector("#status:text('Saved')");
   await page.waitForTimeout(800);
   s = await stored();
-  check("only github.com is left", JSON.stringify(s.sources) === JSON.stringify([{ host: "github.com", token: "" }]), s.sources);
-  check("the page scripts left acme.ghe.com", JSON.stringify(await registered()) === JSON.stringify([`${DOTCOM}/*`]), await registered());
+  check("only github.com is left", list(s.sources) === list([{ host: "github.com", token: "", enabled: true }]), s.sources);
+  check("its row is gone", (await entry()).length === 0, await entry());
   const left = Object.keys(s).filter((k) => k.endsWith("@acme.ghe.com"));
   check("and its data is gone", left.length === 0, left);
   v = await visit(ACME);
-  check("nothing runs there any more", !v.on, v);
+  s = await stored();
+  check("visiting it again brings it back, without the old token", v.on && list(s.sources) === list([{ host: "github.com", token: "", enabled: true }, { host: "acme.ghe.com", token: "", enabled: true }]), s.sources);
 } finally {
   await ctx.close();
   server.close();

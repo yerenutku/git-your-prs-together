@@ -41,15 +41,26 @@ window.GHC = {
       t = setTimeout(() => fn(...a), ms);
     };
   },
+  // True when the list may be cut off: it came from the home page's box, which holds 14 at most.
+  capped: (list) => list.length >= 14 && list.every((c) => c.commits == null && c.avatar),
   // The repo's contributors, most commits first, as [{ login, commits, avatar }]: the manual list from the options if
-  // there is one, else GitHub's contributors graph (read with this browser's sign-in, no token). Used by the reviewers
-  // and assignees pickers.
+  // there is one, else GitHub's contributors graph, else the "Contributors" box of the repo's home page (all read with
+  // this browser's sign-in, no token). Used by the reviewers and assignees pickers.
+  // GitHub has no graph for private repos on a Free plan (403 "Repository plan does not support insights"): the box
+  // still works there, but holds only the top 14 and no commit counts (see capped()).
   // The avatar links in that graph carry a signed token that expires, so the list is cached for minutes, not a day
   // (a day-old list showed names without pictures). If GitHub can't be reached, the last list is better than none.
   contributors: (() => {
     const TTL = 10 * 60e3;
     const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
     const loading = new Map(); // repo -> { at, p: Promise<list> }
+    async function box(repo) {
+      const url = `/${repo}/contributors_list?current_repository=${encodeURIComponent(repo.split("/")[1])}&items_to_show=14`;
+      const r = await GHC.fetch(url, { headers: { Accept: "text/html", "X-Requested-With": "XMLHttpRequest" }, credentials: "same-origin" });
+      if (!r.ok) return [];
+      const doc = new DOMParser().parseFromString(await r.text(), "text/html");
+      return [...doc.querySelectorAll("li img[alt^='@']")].map((img) => ({ login: img.alt.slice(1), commits: null, avatar: img.getAttribute("src") }));
+    }
     async function load(repo) {
       const key = `contribWeb:${repo}`;
       const { repoContributors } = await chrome.storage.local.get("repoContributors");
@@ -79,6 +90,11 @@ window.GHC = {
         await GHC.store.set({ [key]: { at: Date.now(), list } });
         return list;
       }
+      const top = await box(repo).catch(() => []);
+      if (top.length) {
+        await GHC.store.set({ [key]: { at: Date.now(), list: top } });
+        return top;
+      }
       if (s[key]) return s[key].list;
       throw new Error(`contributors: ${error}`);
     }
@@ -94,3 +110,6 @@ window.GHC = {
     };
   })(),
 };
+
+// Signed in here: this GitHub joins the list (background.js), so nobody has to type its address.
+if (document.querySelector('meta[name="user-login"]')?.content) chrome.runtime.sendMessage({ type: "visited" });

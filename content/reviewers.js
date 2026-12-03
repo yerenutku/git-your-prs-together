@@ -14,6 +14,19 @@
   const OPTION = "li[role='option'][data-id]";
   const me = () => document.querySelector('meta[name="user-login"]')?.content || "";
   const lc = (s) => (s || "").toLowerCase();
+  // The PR's author can't review it. GitHub's page title says who that is ("… by <login> · Pull Request #7 · …"); if
+  // it doesn't, leave yourself out (usually the author).
+  const author = () => document.title.match(/ by (\S+) · Pull Request #\d+ · /)?.[1] || me();
+  // GitHub's list sits in a side-by-side (flex row) container: our box goes above that container, not into it, or the
+  // two end up as squeezed columns.
+  function anchorOf(listbox) {
+    const p = listbox.parentElement;
+    if (p.dataset.ghcRvList === "") return p; // marked before (and hidden while our list is shown)
+    const style = getComputedStyle(p);
+    if (!style.display.includes("flex") || style.flexDirection !== "row") return listbox;
+    p.dataset.ghcRvList = "";
+    return p;
+  }
 
   const contributors = (repo) => GHC.contributors(repo); // shared with the assignees picker (content/common.js)
 
@@ -91,13 +104,14 @@
     const { dialog, input } = st;
     dialog.dataset.ghcRv = st.mode;
     const listbox = dialog.querySelector("ul[role='listbox']");
+    const anchor = listbox && anchorOf(listbox);
     let box = dialog.querySelector(".ghc-rv");
     if (!box) {
       box = el("div", "ghc-rv");
-      if (listbox) listbox.before(box);
+      if (anchor) anchor.before(box);
       else input.closest("div")?.after(box);
-    } else if (listbox && box.nextElementSibling !== listbox) {
-      listbox.before(box); // GitHub re-rendered its list: stay right above it
+    } else if (anchor && box.nextElementSibling !== anchor) {
+      anchor.before(box); // GitHub re-rendered its list: stay right above it
     }
     // GitHub's search box is hidden while our list (with its own search box) is shown.
     const wrap = input.parentElement;
@@ -107,8 +121,11 @@
     box.replaceChildren();
 
     if (st.mode === "all") {
-      if (st.error) box.append(el("div", "ghc-rv-note", `Couldn't load the contributors (${st.error}): showing everyone.`));
-      else {
+      if (st.error) {
+        const note = el("div", "ghc-rv-note", "GitHub gave no list of contributors for this repository, so here is everyone.");
+        note.title = st.error;
+        box.append(note);
+      } else {
         const back = el("button", "ghc-rv-mode", "← Only contributors");
         back.type = "button";
         back.title = "List only the people who contributed to this repository";
@@ -138,7 +155,8 @@
       box.querySelector(".ghc-rv-item")?.click(); // first match
     };
     const repo = GHC.repo() || "";
-    box.append(search, el("div", "ghc-rv-head", `Contributors of ${repo.split("/")[1] || repo}`));
+    const of = `${st.list && GHC.capped(st.list) ? "Top 14 contributors" : "Contributors"} of ${repo.split("/")[1] || repo}`;
+    box.append(search, el("div", "ghc-rv-head", of));
     const body = el("div", "ghc-rv-body");
     box.append(body);
     renderList(st, body);
@@ -160,7 +178,7 @@
     body.replaceChildren();
     if (!st.list) return body.append(el("div", "ghc-rv-note", "Loading contributors…"));
     const q = lc(st.q.trim());
-    const contrib = st.list.filter((c) => lc(c.login) !== lc(me()));
+    const contrib = st.list.filter((c) => lc(c.login) !== lc(author()));
     const known = new Set(contrib.map((c) => lc(c.login)));
     // Requested reviewers who aren't contributors (e.g. a team) stay visible, so they can be removed here too.
     const others = [...st.selected].filter((id) => !known.has(lc(id))).map((login) => ({ login, commits: null, avatar: null }));
@@ -252,7 +270,7 @@
       // Re-render only when needed: the requested reviewers changed, or GitHub re-rendered around our list.
       const box = dialog.querySelector(".ghc-rv");
       const listbox = dialog.querySelector("ul[role='listbox']");
-      if (syncSelected(st) || !box || (listbox && box.nextElementSibling !== listbox) || dialog.dataset.ghcRv !== st.mode) render(st);
+      if (syncSelected(st) || !box || (listbox && box.nextElementSibling !== anchorOf(listbox)) || dialog.dataset.ghcRv !== st.mode) render(st);
     }
     for (const input of document.querySelectorAll(INPUT)) setup(input);
   }, 60);

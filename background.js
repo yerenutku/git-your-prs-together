@@ -1,12 +1,12 @@
 // Service worker: gets the PR data (GitHub's own page data with the browser's sign-in, else the API with the token),
 // stores it for the content scripts, and shows the desktop notifications.
-// Each GitHub in the list (host.js: github.com plus any added tenants) is read, stored and notified on its own.
+// Each GitHub in the list (host.js: github.com plus the tenants you've visited) is read, stored and notified on its own.
 // GHHost (which GitHubs), GHCState (shared with the sidebar), refreshFromSession. Firefox has no service worker here:
 // it loads these files as a background page, listed in its manifest (scripts/package.mjs).
 if (typeof importScripts === "function") importScripts("host.js", "content/prstate.js", "session-source.js");
 
 const DEFAULTS = {
-  sources: [], // [{ host, token }], set on the options page; github.com is there even when this is empty (GHHost)
+  sources: [], // [{ host, token, enabled }], added on a first visit or on the options page; github.com is there even when this is empty (GHHost)
   repoContributors: {}, // { "owner/repo": ["login", ...] } manual override
   autoViewed: { enabled: true },
   notify: { reReview: true, attention: true, threads: true, ready: true },
@@ -45,10 +45,10 @@ async function getSettings() {
   };
 }
 
-// The settings once per GitHub: what everything below works with.
+// The settings once per GitHub that is switched on: what everything below works with.
 async function getSources() {
   const settings = await getSettings();
-  const list = GHHost.sources(settings.sources);
+  const list = GHHost.sources(settings.sources).filter((s) => s.enabled);
   return list.map(({ host, token }) => {
     const { web, api } = GHHost.parse(host);
     return { ...settings, host, token, web, apiBase: api, store: GHHost.store(host), multi: list.length > 1 };
@@ -767,8 +767,23 @@ async function storeFailure(settings, e) {
   await settings.store.set(failed);
 }
 
-// The scripts for GitHub's pages run only on the GitHubs in the list, so they're registered here rather than in the
-// manifest, and again whenever the list changes. `again`: also when the list is the same (the scripts may not be).
+// A GitHub you are signed in to joins the list the first time you visit it (content/common.js says so), so nobody has to
+// type its address. One already listed is left as it is, switched off included.
+let visitedChain = Promise.resolve(); // two tabs at once must not overwrite each other's addition
+function addVisited(host) {
+  visitedChain = visitedChain.then(async () => {
+    await migrated;
+    const list = GHHost.sources((await chrome.storage.local.get("sources")).sources);
+    if (list.some((s) => s.host === host)) return;
+    await chrome.storage.local.set({ sources: [...list, { host, token: "", enabled: true }] });
+    refresh(true);
+  }).catch((e) => console.warn("[companion] adding the GitHub failed", host, e));
+  return visitedChain;
+}
+
+// The scripts for GitHub's pages run on github.com and every *.ghe.com except those switched off, so they're registered
+// here rather than in the manifest, and again whenever that changes. `again`: also when it's the same (the scripts may
+// not be).
 const PAGE_SCRIPTS = {
   id: "pages",
   js: ["host.js", "content/common.js", "content/brand.js", "content/assignee.js", "content/reviewers.js", "content/autoviewed.js", "content/statusbar.js", "content/prstate.js", "content/merge.js", "content/pulls.js"],
@@ -778,11 +793,13 @@ const PAGE_SCRIPTS = {
 let pageScriptsChain = Promise.resolve();
 function syncPageScripts(again) {
   pageScriptsChain = pageScriptsChain.then(async () => {
-    const matches = (await getSources()).map((s) => `${s.web}/*`);
+    const off = GHHost.sources((await getSettings()).sources).filter((s) => !s.enabled).map((s) => `https://${s.host}/*`);
+    const wanted = { matches: ["https://github.com/*", "https://*.ghe.com/*"], excludeMatches: off };
+    const list = (s) => JSON.stringify([s.matches, s.excludeMatches || []].map((m) => [...m].sort()));
     const [current] = await chrome.scripting.getRegisteredContentScripts({ ids: [PAGE_SCRIPTS.id] });
-    if (current && !again && JSON.stringify([...current.matches].sort()) === JSON.stringify([...matches].sort())) return;
+    if (current && !again && list(current) === list(wanted)) return;
     if (current) await chrome.scripting.unregisterContentScripts({ ids: [PAGE_SCRIPTS.id] });
-    await chrome.scripting.registerContentScripts([{ ...PAGE_SCRIPTS, matches }]);
+    await chrome.scripting.registerContentScripts([{ ...PAGE_SCRIPTS, ...wanted }]);
   }).catch((e) => console.warn("[companion] registering the page scripts failed", e));
   return pageScriptsChain;
 }
@@ -795,10 +812,18 @@ async function forgetRemoved(before, after) {
   const all = await chrome.storage.local.get(null);
   await chrome.storage.local.remove(Object.keys(all).filter((k) => gone.some((suffix) => k.endsWith(suffix))));
 }
+// Switched off: keep its data, but forget what was notified, so that switching it on again is like a first run (what
+// happened meanwhile is recorded quietly, not replayed).
+async function restartNotifications(before, after) {
+  const was = new Set(GHHost.sources(before).filter((s) => s.enabled).map((s) => s.host));
+  const off = GHHost.sources(after).filter((s) => !s.enabled && was.has(s.host));
+  if (off.length) notifyChain = notifyChain.then(() => chrome.storage.local.remove(off.map((s) => GHHost.store(s.host).key("notifyState")))).catch(() => {});
+}
 chrome.storage.onChanged.addListener((c, area) => {
   if (area !== "local" || !c.sources) return;
   syncPageScripts();
   forgetRemoved(c.sources.oldValue, c.sources.newValue);
+  restartNotifications(c.sources.oldValue, c.sources.newValue);
 });
 
 chrome.runtime.onInstalled.addListener(async ({ reason }) => {
@@ -838,6 +863,10 @@ chrome.runtime.onMessage.addListener((msg, sender, send) => {
   }
   // From a page script: about the GitHub that page is on.
   const host = GHHost.parse(sender.url)?.host;
+  if (msg.type === "visited" && host && new URL(sender.url).origin === GHHost.parse(host).web) {
+    addVisited(host).then(() => send(true));
+    return true;
+  }
   if (msg.type === "watchCount" && host) {
     refreshCounts(host, msg.q).then(() => send(true));
     return true;

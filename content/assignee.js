@@ -8,11 +8,11 @@
     const repo = GHC.repo();
     if (!repo) return null;
     if (cache.repo === repo) return cache.set;
-    // The repo's contributors (manual list, else GitHub's contributors graph with this browser's sign-in). If they
-    // can't be read, don't hide anyone.
+    // The repo's contributors (manual list, else read from GitHub with this browser's sign-in). If they can't be read,
+    // or only the top ones can, don't hide anyone.
     const list = await GHC.contributors(repo).catch(() => null);
     if (!GHC.alive()) return null;
-    cache = { repo, set: list && list.length ? new Set(list.map((c) => c.login.toLowerCase())) : null };
+    cache = { repo, set: list && list.length && !GHC.capped(list) ? new Set(list.map((c) => c.login.toLowerCase())) : null };
     return cache.set;
   }
 

@@ -5,7 +5,7 @@ _Last updated: 3 December 2026_
 Git Your PRs Together is a browser extension that shows the state of your GitHub pull requests and notifies you when it's your turn.
 
 ## What it reads
-- **GitHub, as you.** It reads pull request data (lists of PRs, their comments, reviews, review requests, checks and merge state) from github.com and from any `*.ghe.com` addresses you add on its options page. It reads it the way GitHub's own pages do, with your browser's existing GitHub sign-in, or with a personal access token if you enter one for that address. github.com is always read; if you aren't signed in to it, the requests return nothing.
+- **GitHub, as you.** It reads pull request data (lists of PRs, their comments, reviews, review requests, checks and merge state) from github.com and from the `*.ghe.com` addresses you visit signed in (or add on its options page), unless you switch one off there. It reads it the way GitHub's own pages do, with your browser's existing GitHub sign-in, or with a personal access token if you enter one for that address. github.com is always read; if you aren't signed in to it, the requests return nothing.
 - **The GitHub pages you open** on those addresses, to add its labels, tabs and pickers to them.
 
 ## What it changes on GitHub
@@ -23,7 +23,7 @@ Everything is stored in your browser's extension storage (`chrome.storage.local`
 Removing the extension deletes all of it.
 
 ## What it sends, and to whom
-- It sends its requests to github.com and the addresses you added (and their API addresses, `api.<address>`). A token is only sent to the address you entered it for.
+- It sends its requests to github.com and those addresses (and their API addresses, `api.<address>`). A token is only sent to the address you entered it for, also when the options page checks it as you paste it.
 - The reviewers picker also shows people's avatars, loaded from the image links GitHub provides. On github.com these are on GitHub's image server, `avatars.githubusercontent.com`.
 - It sends **nothing** to the developer or to anyone other than GitHub. There are no analytics, no tracking and no ads.
 - It doesn't sell, share or transfer any data, and doesn't use it for anything other than showing you your pull requests.

@@ -38,7 +38,9 @@ export async function useHost(sw, web) {
     await migrated; // a profile from an older version
     const list = GHHost.sources((await chrome.storage.local.get("sources")).sources);
     const { host } = GHHost.parse(web);
-    if (!list.some((s) => s.host === host)) list.push({ host, token: "" });
+    const found = list.find((s) => s.host === host);
+    if (found) found.enabled = true;
+    else list.push({ host, token: "", enabled: true });
     await chrome.storage.local.set({ sources: list });
     await syncPageScripts();
   }, web);

@@ -12,7 +12,7 @@ A browser extension that tells you when it's your turn on a GitHub pull request.
 - **Firefox:** open the [Firefox Add-ons listing](https://addons.mozilla.org/en-US/firefox/addon/git-your-prs-together/) and click **Add to Firefox**.
 
 Then set it up:
-1. github.com works right away. If you use a company GitHub, open the extension's options, click **Add another GitHub**, type its address (`yourcompany.ghe.com`) and click **Save**. If the browser asks to allow access, allow it.
+1. github.com works right away. If you use a company GitHub (`yourcompany.ghe.com`), open it while signed in: the extension picks it up by itself. Reload tabs that were open before you installed. If the browser asks to allow access, allow it.
 2. **Open each GitHub and sign in.** A little fan beside GitHub's logo (a poop flies into it when the page loads) shows the extension is running.
 
 The first refresh can take up to a minute. After that, the "Authored by me", "My threads" and "Re-review" tabs on the Pull requests page show your PRs and their state.
@@ -39,7 +39,7 @@ For Firefox, run `npm run package`, then open `about:debugging` → **This Firef
 The options page also has a **Status** section. It shows whether the extension can read GitHub, when it last refreshed, and the last notifications it sent.
 
 ## Adding or removing a GitHub
-Under **Your GitHubs** on the options page, click **Add another GitHub** (or **Remove** on one), then **Save**. github.com always stays. Each GitHub can have its own personal access token (optional). Removing one clears the PR data and what you've read there; the others and your settings stay.
+A company GitHub appears under **Your GitHubs** on the options page the first time you visit it signed in. To stop the extension there, untick **Enabled** and **Save**; **Remove** forgets it until your next visit. **Add another GitHub** adds one by hand. github.com always stays. Each GitHub can have its own personal access token (optional). Removing one clears the PR data and what you've read there; the others and your settings stay.
 
 ## Uninstalling
 On the extensions page, click **Remove** on "Git Your PRs Together". This also deletes everything it stored in the browser.

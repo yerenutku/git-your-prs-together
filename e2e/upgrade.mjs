@@ -4,6 +4,7 @@
 //
 //   npm run e2e:upgrade            # from v0.8.7
 //   FROM=v0.8.5 npm run e2e:upgrade
+//   FROM_DIR=/path/to/an/unpacked/release npm run e2e:upgrade   # e.g. a store copy that has no tag
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
@@ -24,14 +25,19 @@ function check(what, ok, detail) {
 fs.mkdirSync(OUT, { recursive: true });
 
 // What someone had set up in the old version. `host` is typed on its options page.
+const list = (s) => JSON.stringify((s || []).map(({ host, token, enabled }) => [host, token, enabled]));
 const people = [
   { name: "a company GitHub with a token", host: "acme.ghe.com", token: "acme-token" },
   { name: "a company GitHub without a token", host: "acme.ghe.com", token: "" },
   { name: "github.com with a token", host: "github.com", token: "dotcom-token" },
 ];
+const FROM_DIR = process.env.FROM_DIR;
+const oldBackground = FROM_DIR ? fs.readFileSync(path.join(FROM_DIR, "background.js"), "utf8") : execFileSync("git", ["-C", EXT, "show", `${FROM}:background.js`], { encoding: "utf8", maxBuffer: 1e8 });
+// Later 0.8 versions read github.com without anything saved.
+if (oldBackground.includes('apiBase: "https://api.github.com"')) people.push({ name: "github.com by default, options never opened", host: "github.com", token: "", untouched: true });
 
 for (const who of people) {
-  console.log(`\n${FROM} → this version: ${who.name}`);
+  console.log(`\n${FROM_DIR ? path.basename(FROM_DIR) : FROM} → this version: ${who.name}`);
   const company = who.host !== "github.com";
   const mine = [{ repo: "acme/app", number: 11, title: "Login", headSha: "aaa1", checks: "PENDING", mergeState: "BLOCKED", comments: [], threads: [], reviews: [] }];
   const signedIn = { me: "me", mine, theirs: [], reRequested: [], dismissed: [] };
@@ -41,7 +47,13 @@ for (const who of people) {
   const ext = path.join(root, "extension"); // the same folder (and manifest key) both times: the same extension
   const profile = path.join(root, "profile");
   fs.mkdirSync(ext);
-  execFileSync("sh", ["-c", `git -C "${EXT}" archive ${FROM} | tar -x -C "${ext}"`]);
+  if (FROM_DIR) {
+    fs.cpSync(FROM_DIR, ext, { recursive: true, filter: (f) => !path.basename(f).startsWith("_") }); // not the store's _metadata
+    const manifest = JSON.parse(fs.readFileSync(path.join(ext, "manifest.json"), "utf8"));
+    manifest.key = JSON.parse(fs.readFileSync(path.join(EXT, "manifest.json"), "utf8")).key; // so both are the same extension here
+    delete manifest.update_url;
+    fs.writeFileSync(path.join(ext, "manifest.json"), JSON.stringify(manifest));
+  } else execFileSync("sh", ["-c", `git -C "${EXT}" archive ${FROM} | tar -x -C "${ext}"`]);
 
   const start = async () => {
     const ctx = await chromium.launchPersistentContext(profile, {
@@ -79,21 +91,23 @@ for (const who of people) {
     // ---- the old version, set up by hand ----
     b = await start();
     let page = await b.ctx.newPage();
-    await page.goto(`chrome-extension://${EXT_ID}/options.html`);
-    await page.waitForTimeout(500);
-    await page.fill("#host", who.host);
-    await page.fill("#token", who.token);
-    await page.fill("#repos", "acme/app: alice, bob");
-    await page.uncheck("#nThreads");
-    await page.uncheck("#avEnabled");
-    await page.click("#save");
-    await page.waitForSelector("#status:text('Saved')");
+    if (!who.untouched) {
+      await page.goto(`chrome-extension://${EXT_ID}/options.html`);
+      await page.waitForTimeout(500);
+      await page.fill("#host", who.host);
+      await page.fill("#token", who.token);
+      await page.fill("#repos", "acme/app: alice, bob");
+      await page.uncheck("#nThreads");
+      await page.uncheck("#avEnabled");
+      await page.click("#save");
+      await page.waitForSelector("#status:text('Saved')");
+    }
     await b.poll();
     mine[0].comments.push({ author: "alice", at: ago(30) });
     await b.poll(); // notified once, and recorded
     await b.sw.evaluate(() => chrome.storage.local.set({ threadSeen: { "acme/app#11": 123 }, threadsOpenOnly: false }));
     const before = await b.stored();
-    check("the old version is set up and has read my PR", before.apiBase === `https://api.${who.host}` && (before.token || "") === who.token && before.authored?.items?.length === 1 && !!before.notifyState, { apiBase: before.apiBase, authored: before.authored });
+    check("the old version is set up and has read my PR", before.apiBase === (who.untouched ? undefined : `https://api.${who.host}`) && (before.token || "") === who.token && before.authored?.items?.length === 1 && !!before.notifyState, { apiBase: before.apiBase, authored: before.authored });
     await b.ctx.close();
 
     // ---- the update: this folder's files, same place, browser started again ----
@@ -106,9 +120,11 @@ for (const who of people) {
     await b.sw.evaluate(() => migrated);
     const after = await b.stored();
     const key = (k) => `${k}@${who.host}`;
-    const expected = company ? [{ host: "github.com", token: "" }, { host: who.host, token: who.token }] : [{ host: "github.com", token: who.token }];
+    const expected = company
+      ? [{ host: "github.com", token: "", enabled: true }, { host: who.host, token: who.token, enabled: true }]
+      : [{ host: "github.com", token: who.token, enabled: true }];
     check(`it runs ${version} now`, version === JSON.parse(fs.readFileSync(path.join(EXT, "manifest.json"))).version, version);
-    check("the GitHub and its token are still configured", JSON.stringify(after.sources) === JSON.stringify(expected), after.sources);
+    check("the GitHub and its token are still configured", list(after.sources) === list(expected), after.sources);
     check(
       "my settings are unchanged",
       JSON.stringify([after.notify, after.autoViewed, after.repoContributors, after.threadsOpenOnly]) === JSON.stringify([before.notify, before.autoViewed, before.repoContributors, before.threadsOpenOnly]),
@@ -117,8 +133,8 @@ for (const who of people) {
     check("the data and what I had read moved under that GitHub", after[key("authored")]?.items?.length === 1 && after[key("threadSeen")]?.["acme/app#11"] === 123 && !!after[key("notifyState")] && !("authored" in after) && !("apiBase" in after), Object.keys(after));
     const again = await b.poll();
     check("nothing is notified a second time", again.length === 0, again);
-    const registered = await b.sw.evaluate(async () => (await syncPageScripts(), (await chrome.scripting.getRegisteredContentScripts()).flatMap((s) => s.matches)));
-    check("the extension still runs on that GitHub", registered.includes(`https://${who.host}/*`), registered);
+    const registered = await b.sw.evaluate(async () => (await syncPageScripts(), (await chrome.scripting.getRegisteredContentScripts()).map((s) => [[...s.matches].sort(), s.excludeMatches || []])));
+    check("the extension runs on github.com and any *.ghe.com, none kept out", JSON.stringify(registered) === JSON.stringify([[["https://*.ghe.com/*", "https://github.com/*"], []]]), registered);
     page = await b.ctx.newPage();
     await page.goto(`https://${who.host}/pulls/authored`);
     const drawn = await page.waitForSelector(".ghc-au-row", { state: "attached", timeout: 8000 }).then(() => true, () => false);
@@ -132,7 +148,7 @@ for (const who of people) {
     await page.click("#save"); // saving the page as it is must not lose anything either
     await page.waitForSelector("#status:text('Saved')");
     const saved = await b.stored();
-    check("saving the options keeps it", JSON.stringify(saved.sources) === JSON.stringify(expected) && !!saved[key("authored")], saved.sources);
+    check("saving the options keeps it", list(saved.sources) === list(expected) && !!saved[key("authored")], saved.sources);
   } finally {
     await b?.ctx.close();
     server.close();

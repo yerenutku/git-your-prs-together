@@ -1,55 +1,98 @@
 <!doctype html>
 <meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>Git Your PRs Together</title>
 <style>
-  body { font: 14px system-ui; max-width: 640px; margin: 32px auto; }
+  :root { color-scheme: light dark; --bg: #f6f8fa; --card: #fff; --line: #d1d9e0; --fg: #1f2328; --muted: #59636e; --accent: #0969da; --ok: #1a7f37; --warn: #9a6700; --bad: #c62828; --tint: #f3effc; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #0d1117; --card: #161b22; --line: #30363d; --fg: #e6edf3; --muted: #9198a1; --accent: #4493f8; --ok: #3fb950; --warn: #d29922; --bad: #f85149; --tint: #221b36; }
+  }
+  body { font: 14px/1.45 system-ui; max-width: 640px; margin: 32px auto 0; padding: 0 16px; background: var(--bg); color: var(--fg); }
+  h1 { font-size: 22px; }
+  h2 { margin: 32px 0 8px; font-size: 16px; }
+  a { color: var(--accent); }
   label { display: block; margin-top: 16px; font-weight: 600; }
-  input[type=text], input[type=password], input[type=number], textarea { width: 100%; box-sizing: border-box; padding: 6px; font: inherit; }
-  small { color: #666; font-weight: 400; }
-  h2 { margin-top: 32px; font-size: 16px; }
-  .error { color: #c62828; }
-  .source { border: 1px solid #d0d7de; border-radius: 8px; padding: 12px; margin-top: 8px; }
-  .source label { margin-top: 8px; font-weight: 400; }
-  .source-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
-  #addSource { margin-top: 8px; }
-  #welcome { background: #f3effc; border-radius: 8px; padding: 12px 16px; }
+  input[type=text], input[type=password], textarea { width: 100%; box-sizing: border-box; padding: 7px 10px; font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; }
+  input[type=text]:focus, input[type=password]:focus, textarea:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+  button, .button { display: inline-block; padding: 6px 12px; font: inherit; font-weight: 600; color: inherit; background: var(--card); border: 1px solid var(--line); border-radius: 6px; cursor: pointer; text-decoration: none; white-space: nowrap; }
+  button:hover, .button[href]:hover { border-color: var(--accent); }
+  small { display: block; color: var(--muted); font-size: 12.5px; font-weight: 400; }
+  code { font-size: 12.5px; }
+  [hidden] { display: none !important; }
+  .error { color: var(--bad); }
+  .error:empty { display: none; }
+  .source { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 16px; margin-top: 12px; }
+  .source-head { display: flex; align-items: center; gap: 12px; }
+  .source-head strong { font-size: 15px; }
+  .source-head label { margin: 0 0 0 auto; }
+  .source:has(.enabled:not(:checked)) .field { opacity: 0.5; }
+  .token-block { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 12px; }
+  .token-title { font-weight: 600; }
+  .token-title span { color: var(--muted); font-weight: 400; }
+  .steps { margin: 10px 0 0; padding: 0; list-style: none; counter-reset: step; }
+  .steps li { display: grid; grid-template-columns: 22px 1fr; gap: 10px; margin-top: 10px; counter-increment: step; }
+  .steps li::before { content: counter(step); width: 22px; height: 22px; line-height: 22px; text-align: center; border-radius: 50%; background: var(--tint); font-size: 12px; font-weight: 700; }
+  .create:not([href]) { opacity: 0.5; cursor: default; }
+  .token-row { display: flex; gap: 6px; }
+  .token { font-family: ui-monospace, monospace; }
+  .token-state { margin-top: 6px; font-size: 13px; font-weight: 600; }
+  .token-state:empty { display: none; }
+  .token-state[data-kind=ok] { color: var(--ok); }
+  .token-state[data-kind=warn] { color: var(--warn); }
+  .token-state[data-kind=bad] { color: var(--bad); }
+  #addSource { margin-top: 12px; }
+  #welcome { background: var(--tint); border-radius: 8px; padding: 12px 16px; }
+  .savebar { position: sticky; bottom: 0; display: flex; align-items: center; gap: 12px; margin-top: 24px; padding: 12px 0; background: var(--bg); border-top: 1px solid var(--line); }
+  #save { background: #1f883d; border-color: #1f883d; color: #fff; padding: 7px 20px; }
 </style>
 <h1>Git Your PRs Together</h1>
 
-<p id="welcome" hidden><strong>Welcome!</strong> Click <strong>Save</strong> at the bottom to let the extension read GitHub. Do you also (or only) use a company GitHub? Add its address below first.</p>
+<p id="welcome" hidden><strong>Welcome!</strong> Click <strong>Save</strong> at the bottom to let the extension read GitHub.</p>
 
 <h2>Your GitHubs</h2>
-<p><small>The extension works with all of them at once: each site shows its own pull requests, and notifications come from every one. Be signed in to each in this browser. A token per GitHub is optional (scopes: repo, read:user): PR data comes from GitHub's own pages with this browser's sign-in, the token is the fallback when that fails, and gives "files changed since my approval". A token is only ever sent to its own GitHub. Stored locally.</small></p>
+<small>The extension works with all of them at once: each site shows its own pull requests, and notifications come from every one. A company GitHub (<code>yourcompany.ghe.com</code>) appears here once you open it, signed in. <strong>No token is needed</strong>: PR data comes from GitHub's own pages with that sign-in.</small>
 <div id="sources">
   <div class="source" id="defaultSource">
-    <div class="source-head"><strong>github.com</strong> <small>default, always on</small></div>
-    <label>Personal access token (optional) <input class="token" type="password" autocomplete="off" /></label>
+    <div class="source-head"><strong>github.com</strong> <label><input class="enabled" type="checkbox" checked /> Enabled</label></div>
   </div>
 </div>
 <template id="sourceRow">
   <div class="source extra">
-    <div class="source-head"><strong>GitHub Enterprise Cloud</strong> <button class="remove" type="button">Remove</button></div>
-    <label>Address <input class="host" type="text" placeholder="yourcompany.ghe.com" spellcheck="false" autocapitalize="off" /></label>
-    <label>Personal access token (optional) <input class="token" type="password" autocomplete="off" /></label>
+    <div class="source-head"><strong>GitHub Enterprise Cloud</strong> <label><input class="enabled" type="checkbox" checked /> Enabled</label> <button class="remove" type="button">Remove</button></div>
+    <label class="field">Address <input class="host" type="text" placeholder="yourcompany.ghe.com" spellcheck="false" autocapitalize="off" /></label>
     <small class="error"></small>
   </div>
 </template>
+<template id="tokenBlock">
+  <div class="token-block field">
+    <div class="token-title">Access token <span>· optional</span></div>
+    <small>Adds "files changed since my approval", and a backup for when GitHub's pages can't be read. Stored in this browser, and only ever sent to this GitHub.</small>
+    <ol class="steps">
+      <li><div><a class="button create" target="_blank" rel="noreferrer">Create a token on GitHub ↗</a>
+        <small>GitHub may ask you to confirm it's you, then shows the form filled in (scopes <code>repo</code> and <code>read:user</code>): pick an expiry, click <strong>Generate token</strong>, copy it. If your organization uses single sign-on, also click <strong>Configure SSO</strong> next to the new token.</small></div></li>
+      <li><div><div class="token-row"><input class="token" type="password" autocomplete="off" spellcheck="false" aria-label="Personal access token" placeholder="Paste it here (ghp_…)" /><button class="reveal" type="button">Show</button></div>
+        <div class="token-state" role="status"></div>
+        <small>It's checked as soon as you paste it. Click <strong>Save</strong> to keep it. Empty the box and Save to remove it.</small></div></li>
+    </ol>
+  </div>
+</template>
 <button id="addSource" type="button">Add another GitHub</button>
-<p><small id="hostError" class="error"></small></p>
-<p><small>Your company's GitHub Enterprise Cloud address, like <code>yourcompany.ghe.com</code>. Self-hosted GitHub Enterprise Server isn't supported yet. Removing one forgets what was read from it.</small></p>
+<small id="hostError" class="error"></small>
+<small>You only need to add one by hand if you want it here before visiting it. Self-hosted GitHub Enterprise Server isn't supported yet. Switching one off stops reading it and its notifications. Removing it forgets what was read from it, and it comes back if you visit it again.</small>
 
-<label>Assignee allow-lists
-  <small>One per line: <code>owner/repo: login1, login2</code>. Repos without a line use the repo's contributors from GitHub's contributors graph (this browser's sign-in).</small>
-  <textarea id="repos" rows="6"></textarea>
+<h2>Pickers and files</h2>
+<label>Contributor lists
+  <small>For the reviewer and assignee pickers. One per line: <code>owner/repo: login1, login2</code>. Repos without a line use the contributors GitHub shows (this browser's sign-in).</small>
+  <textarea id="repos" rows="4"></textarea>
 </label>
 
 <label><input id="avEnabled" type="checkbox" /> Auto-mark files as Viewed while scrolling
   <small>A file is ticked once its top and bottom have both been on screen and it has scrolled out of the top. The last files on the page are ticked when you point at the review button, another PR tab, or leave the page.</small></label>
 
-<p><small>Per file: each file header in "Files changed" has an "Auto" switch left of GitHub's Viewed button. Turn it off to keep that one file from being ticked automatically. Remembered per PR.</small></p>
+<small>Per file: each file header in "Files changed" has an "Auto" switch left of GitHub's Viewed button. Turn it off to keep that one file from being ticked automatically. Remembered per PR.</small>
 
 <h2>Notifications</h2>
-<p><small>Desktop notifications from the same poll as the rest of the extension (every minute, with this browser's GitHub sign-ins, or the tokens above). Each event notifies once; nothing old is replayed when you turn a type on. Missed one? The PR lists keep showing it: "N new comments" on your PRs, a count on "My threads" and "Re-review", until you open the PR.</small></p>
+<small>Desktop notifications from the same poll as the rest of the extension (every minute, with this browser's GitHub sign-ins, or the tokens above). Each event notifies once; nothing old is replayed when you turn a type on. Missed one? The PR lists keep showing it: "N new comments" on your PRs, a count on "My threads" and "Re-review", until you open the PR.</small>
 <label><input id="nReReview" type="checkbox" /> A re-review is needed
   <small>You reviewed a PR before and someone asked you to review it again, or your approval was dismissed (usually by a new push).</small></label>
 <label><input id="nReady" type="checkbox" /> One of my PRs is ready to merge
@@ -59,13 +102,13 @@
 <label><input id="nThreads" type="checkbox" /> New message in a thread I'm following
   <small>A reply after your last comment, in a PR you commented on or reviewed (last 3 weeks).</small></label>
 <p><button id="testNotify" type="button">Send a test notification</button> <span id="testStatus"></span></p>
-<p><small>Nothing pops up? In macOS System Settings → Notifications → your browser (e.g. Arc): "Allow notifications" on and the alert style set to Banners or Alerts. With "None" they only land in Notification Center.</small></p>
+<small>Nothing pops up? In macOS System Settings → Notifications → your browser (e.g. Arc): "Allow notifications" on and the alert style set to Banners or Alerts. With "None" they only land in Notification Center.</small>
 
 <h2>Status</h2>
-<div id="dataStatus"><p><small>…</small></p></div>
-<p><small>Last notifications sent:</small></p>
+<div id="dataStatus"><small>…</small></div>
+<small>Last notifications sent:</small>
 <ul id="notifyLog"><li><small>none yet</small></li></ul>
 
-<p><button id="save">Save</button> <span id="status"></span></p>
+<div class="savebar"><button id="save">Save</button> <span id="status" role="status"></span></div>
 <script src="host.js"></script>
 <script src="options.js"></script>

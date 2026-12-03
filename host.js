@@ -1,5 +1,5 @@
-// The GitHubs the extension works with ("sources"): github.com, always there, plus any GitHub Enterprise Cloud tenants
-// on <name>.ghe.com added on the options page, each with its own optional token. Those are the hosts in manifest.json's
+// The GitHubs the extension works with ("sources"): github.com, always there, plus the GitHub Enterprise Cloud tenants
+// on <name>.ghe.com you've visited signed in (or added on the options page), each with its own optional token. Those are the hosts in manifest.json's
 // host_permissions. GitHub Enterprise Server (self-hosted, its own domain) isn't supported yet.
 // Everything read from a GitHub, and what you've seen of it, is stored under its host ("authored@github.com").
 // Shared by background.js (importScripts, or the background page's script list in Firefox), the page scripts and the
@@ -21,12 +21,13 @@ self.GHHost = {
     const api = `https://api.${h}`;
     return { host: h, web, api, origins: [`${web}/*`, `${api}/*`] };
   },
-  // The stored list, cleaned up: [{ host, token }], github.com first, no duplicates, nothing unknown.
+  // The stored list, cleaned up: [{ host, token, enabled }], github.com first, no duplicates, nothing unknown. One
+  // switched off stays in the list (with its token and data) but isn't read, notified or drawn on.
   sources(list) {
-    const out = new Map([[this.DEFAULT, { host: this.DEFAULT, token: "" }]]);
+    const out = new Map([[this.DEFAULT, { host: this.DEFAULT, token: "", enabled: true }]]);
     for (const s of list || []) {
       const h = this.parse(s?.host);
-      if (h) out.set(h.host, { host: h.host, token: String(s.token || "") });
+      if (h) out.set(h.host, { host: h.host, token: String(s.token || ""), enabled: s.enabled !== false });
     }
     return [...out.values()];
   },

@@ -75,3 +75,46 @@ export default function stageWorld(me) {
     },
   };
 }
+
+// ---- The reviewers picker: a made-up organization (npm run stage:reviewers, and e2e:reviewers) ----
+// Everyone in `members` is in the organization, so GitHub's own list ("Show all users from the company") offers them.
+// `commits` makes a member a contributor of the repo: only those are in the extension's list.
+const members = [
+  ["amara-okafor", "Amara Okafor", 412], ["bruno-silva", "Bruno Silva"], ["chen-wei", "Chen Wei", 268],
+  ["daria-kozlova", "Daria Kozlova"], ["elif-yilmaz", "Elif Yilmaz", 193], ["farid-haddad", "Farid Haddad"],
+  ["grace-kim", "Grace Kim", 154], ["hugo-martin", "Hugo Martin"], ["ines-garcia", "Ines Garcia"],
+  ["jonas-berg", "Jonas Berg", 97], ["kavya-rao", "Kavya Rao"], ["liam-obrien", "Liam O'Brien", 61],
+  ["mei-tanaka", "Mei Tanaka"], ["noah-fischer", "Noah Fischer", 44], ["olga-petrova", "Olga Petrova"],
+  ["pablo-ruiz", "Pablo Ruiz", 29], ["quinn-taylor", "Quinn Taylor"], ["rosa-lindqvist", "Rosa Lindqvist", 18],
+  ["sven-dekker", "Sven Dekker"], ["tariq-aziz", "Tariq Aziz", 12], ["uma-nair", "Uma Nair"],
+  ["viktor-horvat", "Viktor Horvat", 7], ["wanjiru-mwangi", "Wanjiru Mwangi"], ["ximena-torres", "Ximena Torres", 3],
+  ["yusuf-demir", "Yusuf Demir"], ["zofia-nowak", "Zofia Nowak", 2], ["a-very-long-login-name-for-layout", "Maximiliana Featherstonehaugh-Vandersloot", 1],
+];
+// A drawn avatar (initials on a colour): no network, no real people.
+const avatar = (name, k) => {
+  const initials = name.split(/[ -]/).slice(0, 2).map((w) => w[0]).join("");
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"><rect width="40" height="40" fill="hsl(${(k * 47) % 360} 55% 45%)"/><text x="20" y="26" font-family="sans-serif" font-size="16" fill="#fff" text-anchor="middle">${initials}</text></svg>`;
+  return `data:image/svg+xml,${encodeURIComponent(svg)}`;
+};
+
+// list: where the contributors come from. "graph" (public or paid repos), "box" (a private repo on GitHub Free: no
+// graph, only the home page's box with the top 14), "none" (neither answers).
+export function reviewersWorld(me, list = "graph") {
+  const people = Object.fromEntries(members.map(([login, name], k) => [login, { name, avatar: avatar(name, k) }]));
+  people[me] = { name: "You", avatar: avatar("You", 3) };
+  const contributors = [...members.filter((m) => m[2]), [me, "You", 88]]
+    .map(([login, , commits]) => ({ login, commits, avatar: people[login].avatar }))
+    .sort((a, b) => b.commits - a.commits);
+  const repo = "acme/shop";
+  return {
+    me,
+    mine: [],
+    theirs: [],
+    prAuthor: "chen-wei", // someone else's PR: you can be asked to review it, its author can't
+    picker: { company: Object.keys(people), requested: ["grace-kim", "acme/payments-team"], people },
+    contributors: list === "graph" ? { [repo]: contributors } : {},
+    noInsights: list !== "graph",
+    contributorBox: list === "box" ? { [repo]: contributors.map((c) => c.login) } : {},
+    contributorCalls: 1, // the graph is ready (no "still computing" answer)
+  };
+}

@@ -27,21 +27,25 @@ The file-by-file comparison shown in Re-review uses an optional GitHub token.
 
 </details>
 
-It works on **github.com** and on **GitHub Enterprise Cloud** (`yourcompany.ghe.com`), on [several at once](#several-githubs-at-once): github.com works out of the box, company addresses are added on the options page. Self-hosted GitHub Enterprise Server isn't supported yet. It runs in Chrome, Edge, Arc, Brave and Firefox.
+It works on **github.com** and on **GitHub Enterprise Cloud** (`yourcompany.ghe.com`), on [several at once](#several-githubs-at-once): github.com works out of the box, your company's address is picked up the first time you visit it. Self-hosted GitHub Enterprise Server isn't supported yet. It runs in Chrome, Edge, Arc, Brave and Firefox.
 
-It works with your browser's GitHub sign-in. A personal access token is optional. Everything stays in your browser: the extension only talks to github.com and the GitHubs you add (see [PRIVACY.md](PRIVACY.md)).
+It works with your browser's GitHub sign-in. A personal access token is optional. Everything stays in your browser: the extension only talks to github.com and your company GitHubs (see [PRIVACY.md](PRIVACY.md)).
 
 Not affiliated with or endorsed by GitHub.
 
 ## Features
 
+[FEATURES.md](FEATURES.md) is the full list, behaviour by behaviour.
+
 ### The poop and the fan
 When a page loads, a little poop flies in from the left to a fan beside GitHub's logo in the header, which winds up as it arrives and then slows to a stop, so you can see at a glance that the extension is running. Hover over it to spin the fan again and see the "Git Your PRs Together" pill with the version.
 
 ### Several GitHubs at once
-- **github.com is always on.** Add your company's GitHub Enterprise Cloud addresses (`yourcompany.ghe.com`) on the options page, as many as you need.
+- **Nothing to type in.** github.com is there from the start, and a company GitHub Enterprise Cloud address (`yourcompany.ghe.com`) joins the first time you open it signed in. You can also add one by hand on the options page.
+- **Each one has an Enabled switch.** Switched off, it isn't read, notified or changed on screen; its token and data are kept. Switching it on again doesn't replay what happened meanwhile.
+- **Updating from 0.8** keeps your GitHub, token and settings. github.com is switched on next to it.
 - **Each site shows its own pull requests:** counters, states, My threads and Re-review on github.com are about github.com, and on your company's address about that one. **Notifications come from all of them.**
-- **A token per GitHub**, each optional, and each only ever sent to its own GitHub.
+- **A token per GitHub**, each optional, and each only ever sent to its own GitHub. The options page links to GitHub's token form (name and scopes filled in) and checks a pasted token at once: whose it is, whether GitHub refuses it, or lacks the `repo` scope.
 - Not signed in to github.com because you only use your company's GitHub? Then github.com is left alone: no error bar there. The options page says so.
 - Removing a GitHub forgets what was read from it.
 
@@ -100,14 +104,14 @@ A red counter on the "Review requests" tab, counted from GitHub's own page. When
 
 ### Reviewer picker: contributors first
 In a PR's "Reviewers" picker:
-- The repo's **contributors** are listed first, most commits first, with avatars. They come from GitHub's contributors graph (read with your browser's sign-in, refreshed every 10 minutes because the avatar links expire), or from the manual list in the options.
+- The repo's **contributors** are listed first, most commits first, with avatars; the PR's author is left out. They come from GitHub's contributors graph (read with your browser's sign-in, refreshed every 10 minutes because the avatar links expire), or from the manual list in the options. No token needed. Private repos on a Free plan have no graph: there the list is the top 14 from the repo's home page.
 - **Search contributors** with the picker's own search box; Enter picks the first match.
 - **Show all users from the company** (the last item) switches to GitHub's own list; "← Only contributors" switches back.
 - Picking someone drives GitHub's own picker, so the request goes through GitHub exactly as by hand.
 - **Safety:** GitHub's picker saves when it closes and drops the selected reviewers its search hides. The extension clears that search, and waits for GitHub's list, before the picker closes.
 
 ### Assignee picker
-Hides people who aren't contributors of the repo. Same list as the reviewer picker: GitHub's contributors graph with your browser's sign-in, or the manual list in the options. If the list can't be read, nobody is hidden.
+Hides people who aren't contributors of the repo. Same list as the reviewer picker: GitHub's contributors graph with your browser's sign-in, or the manual list in the options. If the list can't be read, or only the top 14 of it, nobody is hidden.
 
 ### Auto-mark files as Viewed
 In "Files changed", a file is ticked as Viewed once you've read it: its first and last line have both been on screen, and it has scrolled out of the top. The last files on the page are ticked when you finish (pointing at the review button or another PR tab, or leaving the page).
@@ -116,7 +120,7 @@ In "Files changed", a file is ticked as Viewed once you've read it: its first an
 - Switch it off completely in the options.
 
 ## Install
-Install it from your browser's add-on store, or load this folder unpacked. github.com works right away when you're signed in to it. To add your company's GitHub (`yourcompany.ghe.com`), open the options, click **Add another GitHub**, then **Save**, and sign in to it in the same browser.
+Install it from your browser's add-on store, or load this folder unpacked. github.com works right away when you're signed in to it. For your company's GitHub (`yourcompany.ghe.com`), just open it in the same browser, signed in: there is no address to type.
 
 **[INSTALL.md](INSTALL.md)** has the full steps, setting up notifications on macOS, updating, uninstalling and troubleshooting.
 
@@ -126,8 +130,9 @@ The extension is plain JavaScript (Manifest V3); there's no build step, and this
 | Command | What it does |
 |---|---|
 | `npm run e2e:notify` | Plays a story against a fake GitHub (`e2e/fake-github.mjs`): comments, replies, ready to merge, merging from the dashboard, re-review, opting out and in, the "your turn" marks, signed out and SSO expired. It runs twice: with the session data and with the token. |
-| `npm run e2e:reviewers` | The reviewer picker against a fake picker that behaves like GitHub's, including save-on-close. |
-| `npm run e2e:host` | Several GitHubs: github.com by default on install (no options page), adding and removing one, refusing other sites, each showing only its own PRs, tokens going only to their own, and moving 0.8's one-GitHub storage over. |
+| `npm run e2e:reviewers` | The reviewer picker against a fake picker that behaves like GitHub's, including save-on-close, a made-up organization and repos without a contributors graph. |
+| `npm run stage:reviewers` | A window with that made-up organization, to try the picker and its filter by hand (`-- --list box` or `none`, `--theme dark`); `--auto` saves screenshots to `e2e/out/stage/`. |
+| `npm run e2e:host` | Several GitHubs: github.com by default on install (no options page), picking up a company GitHub on a visit, adding and removing one, refusing other sites, each showing only its own PRs, tokens going only to their own, and moving 0.8's one-GitHub storage over. |
 | `npm run e2e:upgrade` | A real update from the released v0.8.7 in one browser profile: the configured GitHub, token, settings and data are still there, and nothing is notified twice. |
 | `npm run e2e:check -- <paths>` | Loads the extension into a signed-in test browser, opens real GitHub pages and reports what it drew, plus a screenshot in `e2e/out/`. |
 | `npm run stage` | Screenshots for docs and stores: the real github.com in a window, the extension showing made-up PRs in every state (`e2e/stage-world.mjs`). Enter in the terminal saves a 2x screenshot to `e2e/out/stage/`. `--auto` shoots without a window, `--panel` opens My threads, `--theme dark`. It runs in its own profile (`~/.git-your-prs-together-e2e/stage-profile`, sign in to github.com there once); the extension code is unchanged, only its background's GitHub requests go to the fake. |

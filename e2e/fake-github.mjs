@@ -14,8 +14,12 @@
 //   ssoExpired: false,   // signed in, but the org's single sign-on expired (lists come back empty)
 //   signedInInTabsOnly: false, // like a Firefox container: pages are signed in, the extension's own requests aren't
 //   pageData: true,      // false = GitHub's page JSON is unavailable (e.g. GitHub changed it): the token must take over
-//   picker: { company: [logins], requested: [ids] },     // PR pages get a reviewers picker that behaves like GitHub's
+//   picker: { company: [logins], requested: [ids],       // PR pages get a reviewers picker that behaves like GitHub's
+//             people: { login: { name, avatar } } },     // optional: its entries show avatars and names
 //   contributors: { "owner/repo": [{ login, commits }] }, // /<repo>/graphs/contributors-data (first call: 202, computing)
+//   noInsights: true,    // the graph answers 403, like a private repo on GitHub Free
+//   contributorBox: { "owner/repo": [logins] },          // the repo home page's "Contributors" box (14 at most)
+//   prAuthor: "login",   // PR pages are titled like GitHub's, naming the author
 //   merges: [],          // what <pr>/page_data/merge was sent: { pr, body, nonce, contentType }; the PR is then MERGED
 //   dotcom: { me, mine, ... },   // github.com, a world of its own; without it you're signed out there
 // }
@@ -283,8 +287,18 @@ function web(world, req, u) {
   if (path === "/login") return { html: "<!doctype html><title>Sign in</title><p>Sign in to GitHub" };
   if (world.signedIn === false) return { redirect: `/login?return_to=${encodeURIComponent(u.href)}` };
   if (world.pageData === false && wantsJson) return { status: 406, json: {} };
+  // The "Contributors" box of a repo's home page (what GitHub still gives where it has no graph).
+  const box = path.match(/^\/([^/]+\/[^/]+)\/contributors_list$/);
+  if (box) {
+    const list = world.contributorBox?.[box[1]];
+    if (!list) return { status: 404, html: "" };
+    const blank = "data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==";
+    const items = list.slice(0, 14).map((login) => `<li><a href="/${login}"><img src="${world.picker?.people?.[login]?.avatar || blank}" alt="@${login}"></a> <strong>${login}</strong></li>`);
+    return { html: `<h2>Contributors <span title="${list.length}">${list.length}</span></h2><ul>${items.join("")}</ul>` };
+  }
   const graph = path.match(/^\/([^/]+\/[^/]+)\/graphs\/contributors-data$/);
   if (graph) {
+    if (world.noInsights) return { status: 403, json: { message: "Repository plan does not support insights" } };
     const list = world.contributors?.[graph[1]];
     if (!list) return { status: 404, json: {} };
     world.contributorCalls = (world.contributorCalls || 0) + 1;
@@ -312,7 +326,7 @@ function web(world, req, u) {
   }
   if (wantsJson) return { status: 406, json: {} };
   const pr = path.match(/^\/([^/]+\/[^/]+)\/pull\/(\d+)/);
-  if (pr) return { html: page(world, `PR ${pr[1]}#${pr[2]}`, `<h1>Fake PR ${esc(pr[1])}#${pr[2]}</h1>${world.picker ? picker(world.picker) : ""}`) };
+  if (pr) return { html: page(world, `PR ${pr[1]}#${pr[2]}${world.prAuthor ? ` by ${world.prAuthor} · Pull Request #${pr[2]} · ${pr[1]}` : ""}`, `<h1>Fake PR ${esc(pr[1])}#${pr[2]}</h1>${world.picker ? picker(world.picker) : ""}`) };
   if (/^\/pulls(\/|$)/.test(path)) {
     const rows = (world.ssoExpired ? [] : listedMine(world))
       .map((p) => `<li class="js-issue-row"><a data-testid="listitem-title-link" href="/${p.repo}/pull/${p.number}">${esc(p.title)}</a><span class="trailingBadgesContainer"></span></li>`)
@@ -348,7 +362,7 @@ export const FETCH_NONCE = "v2:fake-nonce";
 // GitHub's reviewers picker as it behaves on GitHub (Primer SelectPanel): empty search = requested
 // reviewers + the first 10 users alphabetically; typing searches the whole company (after a delay, max 70);
 // the list is re-rendered on every change; clicking an option requests / removes that reviewer at once.
-function picker({ company, requested }) {
+function picker({ company, requested, people }) {
   // The assignees picker, always open: every company user, Zoe-Novak already assigned.
   const assignees = company.map((u) => `<li role="option" aria-selected="${u === "Zoe-Novak"}">${u}</li>`).join("");
   return `<button id="rv-open" aria-label="Manage reviewers">Reviewers</button>
@@ -359,6 +373,7 @@ function picker({ company, requested }) {
   // selected people that are in its list at that moment, so a search that hides a requested reviewer removes them.
   const company = ${JSON.stringify(company)}.sort();
   const requested = new Set(${JSON.stringify(requested || [])});
+  const people = ${JSON.stringify(people || {})};
   window.__requests = [];
   let dialog, input, ul, timer, selection;
   function render(q) {
@@ -371,6 +386,16 @@ function picker({ company, requested }) {
       li.dataset.id = id;
       li.setAttribute("aria-selected", String(selection.has(id)));
       li.textContent = id;
+      const who = people[id];
+      if (who) {
+        li.style.cssText = "display:flex;align-items:center;gap:8px;padding:5px 0;cursor:pointer";
+        const tick = Object.assign(document.createElement("span"), { textContent: selection.has(id) ? "\u2611" : "\u2610" });
+        const img = Object.assign(document.createElement("img"), { src: who.avatar, width: 20, height: 20, alt: "" });
+        img.style.borderRadius = "50%";
+        const name = Object.assign(document.createElement("small"), { textContent: who.name });
+        name.style.color = "#656d76";
+        li.replaceChildren(tick, img, Object.assign(document.createElement("b"), { textContent: id }), name);
+      }
       li.onclick = () => { selection.has(id) ? selection.delete(id) : selection.add(id); render(input.value); };
       return li;
     }));
@@ -393,7 +418,7 @@ function picker({ company, requested }) {
     dialog = document.createElement("div");
     dialog.setAttribute("role", "dialog");
     dialog.style.cssText = "position:absolute;left:320px;top:120px;width:320px;max-height:560px;overflow:auto;background:#fff;border:1px solid #ccc;border-radius:12px;box-shadow:0 8px 24px #0003;padding:8px";
-    dialog.innerHTML = '<h2 style="font-size:14px;margin:4px 8px">Request up to 100 reviewers</h2><span class="TextInput"><input aria-label="Filter reviewers" placeholder="Type or choose a user" style="width:90%;margin:4px 8px"></span><div class="scroll"><ul role="listbox" aria-multiselectable="true" style="list-style:none;padding:0 8px"></ul></div>';
+    dialog.innerHTML = '<h2 style="font-size:14px;margin:4px 8px">Request up to 100 reviewers</h2><span class="TextInput"><input aria-label="Filter reviewers" placeholder="Type or choose a user" style="width:90%;margin:4px 8px"></span><div class="scroll" style="display:flex;flex-direction:row"><ul role="listbox" aria-multiselectable="true" style="list-style:none;padding:0 8px;flex:1"></ul></div>';
     document.body.append(dialog);
     input = dialog.querySelector("input");
     ul = dialog.querySelector("ul");

@@ -1,8 +1,10 @@
 /* Reviewers picker: our contributors list replaces GitHub's list until "Show all users from the company" */
 [data-ghc-rv="contrib"] ul[role="listbox"],
+[data-ghc-rv="contrib"] [data-ghc-rv-list], /* and the box GitHub's list sits in */
 [data-ghc-rv="contrib"] [data-ghc-rv-input] { display: none !important; } /* GitHub's list and its search box */
 
-.ghc-rv { padding: 4px 8px 8px; font-size: 14px; }
+.ghc-rv { flex: none; padding: 4px 8px 8px; font-size: 14px; }
+[data-ghc-rv="contrib"] .ghc-rv { flex: 1 1 auto; min-height: 0; overflow-y: auto; } /* our list scrolls, like GitHub's */
 .ghc-rv-search {
   display: block;
   width: 100%;

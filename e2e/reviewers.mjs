@@ -8,6 +8,7 @@ import path from "node:path";
 import { chromium } from "playwright";
 import { EXT, OUT, useHost } from "./config.mjs";
 import { NO_NETWORK, WEB, handle } from "./fake-github.mjs";
+import { reviewersWorld } from "./stage-world.mjs";
 
 const contributors = [
   { login: "Marco-Diaz", commits: 900, avatar: "data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==" },
@@ -160,6 +161,68 @@ try {
   world.contributors = {}; // GitHub can't give the list now (404)
   s = await reopen();
   check("if GitHub can't be read, the old list is better than none", s.ours.includes("Stale-Person"), s.ours);
+  await page.keyboard.press("Escape");
+
+  console.log("\nA private repo on GitHub Free (no contributors graph: 403), reviewing someone else's PR");
+  await sw.evaluate(() => chrome.storage.local.remove("contribWeb:acme/app@acme.ghe.com"));
+  Object.assign(world, { noInsights: true, prAuthor: "Erin-Walsh", contributorBox: { "acme/app": ["me", "Erin-Walsh", "Randy-Lee"] } });
+  s = await reopen();
+  await page.screenshot({ path: path.join(OUT, "reviewers-4-no-graph.png") });
+  check("lists the contributors from the repo's home page: me too, not the PR's author", JSON.stringify(s.ours.map((x) => x.replace("*", "")).filter((x) => !x.includes("/") && x !== "Erin-Walsh")) === JSON.stringify(["me", "Randy-Lee"]) && !s.ours.includes("Erin-Walsh"), s.ours);
+  const layout = () =>
+    page.evaluate(() => {
+      const box = document.querySelector(".ghc-rv").getBoundingClientRect();
+      const dialog = document.querySelector("[role='dialog']").getBoundingClientRect();
+      const list = document.querySelector("[role='dialog'] ul[role='listbox']").getBoundingClientRect();
+      return { box: Math.round(box.width), dialog: Math.round(dialog.width), boxBottom: Math.round(box.bottom), listTop: Math.round(list.top), list: Math.round(list.width) };
+    });
+  let l = await layout();
+  check("our list takes the picker's full width, not a column beside GitHub's", l.box > l.dialog * 0.9, l);
+  await page.keyboard.press("Escape");
+
+  await sw.evaluate(() => chrome.storage.local.remove("contribWeb:acme/app@acme.ghe.com"));
+  world.contributorBox = {};
+  await page.goto(`${WEB}/acme/app/pull/50`);
+  await page.click("#rv-open");
+  await page.waitForSelector(".ghc-rv-note", { timeout: 10000 });
+  await page.waitForFunction(() => /no list of contributors/.test(document.querySelector(".ghc-rv-note")?.textContent || ""), null, { timeout: 10000 });
+  await page.screenshot({ path: path.join(OUT, "reviewers-5-no-list.png") });
+  l = await layout();
+  check("with no list at all: a note above GitHub's own list, both full width", l.box > l.dialog * 0.9 && l.list > l.dialog * 0.8 && l.boxBottom <= l.listTop + 1, l);
+  check("and the assignees picker hides nobody", (await assignees()).length === company.length, await assignees());
+  await page.keyboard.press("Escape");
+
+  console.log("\nA whole organization (the staged one: e2e/stage-world.mjs)");
+  const staged = async (list) => {
+    for (const k of Object.keys(world)) delete world[k];
+    Object.assign(world, reviewersWorld("me", list));
+    await sw.evaluate(() => chrome.storage.local.remove("contribWeb:acme/shop@acme.ghe.com"));
+    await page.goto(`${WEB}/acme/shop/pull/7`);
+    await open();
+    return state();
+  };
+  const logins = (x) => x.ours.map((n) => n.replace("*", ""));
+  s = await staged("graph");
+  const org = world.picker.company;
+  const contribs = world.contributors["acme/shop"].map((c) => c.login).filter((l) => l !== world.prAuthor);
+  check("the requested team, then every contributor by commits; no other member, not the author", JSON.stringify(logins(s)) === JSON.stringify(["acme/payments-team", ...contribs]) && org.length > contribs.length + 5, logins(s));
+  const filter = async (q) => {
+    await page.fill(".ghc-rv-search", q);
+    return logins(await state());
+  };
+  check("filter: part of a login", JSON.stringify(await filter("ra")) === JSON.stringify(["amara-okafor", "grace-kim"].filter((l) => contribs.includes(l))), await filter("ra"));
+  check("filter: capitals don't matter", JSON.stringify(await filter("ELIF")) === '["elif-yilmaz"]', await filter("ELIF"));
+  check("filter: a member who never committed isn't found, and it says so", (await filter("bruno")).length === 0 && /No contributor matches/.test(await page.textContent(".ghc-rv-body")), await page.textContent(".ghc-rv-body"));
+  check("filter: emptied, the whole list is back", (await filter("")).length === contribs.length + 1, await filter(""));
+  await page.click(".ghc-rv-all");
+  await page.fill("input[aria-label='Filter reviewers']", "bruno");
+  await page.waitForFunction(() => document.querySelector("[role='dialog'] li[data-id='bruno-silva']"), null, { timeout: 5000 });
+  check("\"Show all users from the company\" finds that member in GitHub's list", true);
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => !document.querySelector("[role='dialog']"), null, { timeout: 10000 });
+  check("and nothing was requested or removed by looking", (await saved()).length === 0, await saved());
+  s = await staged("box");
+  check("a private repo on Free: the top 14 from the home page, and the heading says so", logins(s).length >= 13 && /Top 14 contributors of shop/.test(await page.textContent(".ghc-rv-head")), { head: await page.textContent(".ghc-rv-head"), ours: logins(s) });
 } finally {
   await ctx.close();
   fs.rmSync(profile, { recursive: true, force: true });
