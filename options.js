@@ -64,37 +64,59 @@ function addTokenBlock(card, token) {
   showTokenBlock(card);
 }
 addTokenBlock($("defaultSource"));
-// The Save bar says when there is something to save.
-const dirty = () => ($("status").textContent = "Unsaved changes");
-for (const type of ["input", "change"]) document.addEventListener(type, dirty);
-
-// A row for a company GitHub: found on a visit, or added by hand.
+// A row for a company GitHub: found on a visit, or added by hand. Its address is settled once (row.dataset.host) and
+// then fixed, so that a half-edited one can never save as "that GitHub was removed".
+function settle(row, host) {
+  row.dataset.host = host;
+  const input = row.querySelector(".host");
+  input.value = host;
+  input.readOnly = true;
+}
 function addRow(source) {
   const row = $("sourceRow").content.firstElementChild.cloneNode(true);
-  row.querySelector(".host").value = source?.host || "";
   row.querySelector(".enabled").checked = source?.enabled !== false;
   addTokenBlock(row, source?.token);
   const host = row.querySelector(".host");
+  const error = row.querySelector(".error");
+  if (source) settle(row, source.host);
   host.oninput = () => {
+    error.textContent = "";
     showTokenBlock(row);
     tokenState(row, "");
   };
   // Only once the address is typed to the end: a half-typed one could be another company's.
-  host.onchange = () => checkToken(row);
+  host.onchange = () => {
+    if (row.dataset.host || !host.value.trim()) return;
+    const parsed = GHHost.parse(host.value);
+    const listed = [GHHost.DEFAULT, ...[...document.querySelectorAll(".source.extra")].map((r) => r.dataset.host)];
+    if (!parsed) error.textContent = "Type an address ending in .ghe.com.";
+    else if (listed.includes(parsed.host)) error.textContent = `${parsed.host} is already in the list.`;
+    else {
+      settle(row, parsed.host);
+      showTokenBlock(row);
+      checkToken(row);
+    }
+  };
   row.querySelector(".remove").onclick = () => {
-    row.remove(); // takes effect on Save, like the rest
-    dirty();
+    // A removed token can't be brought back, so that one is asked about.
+    const name = row.dataset.host;
+    if (name && row.querySelector(".token").value.trim() && !confirm(`Remove ${name}? Its access token is deleted from this browser.`)) return;
+    row.remove();
+    save();
   };
   $("sources").append(row);
   return row;
 }
 $("addSource").onclick = () => addRow().querySelector(".host").focus();
 
-// The company GitHubs this page has shown. One found on a visit while the page is open gets its row too, else Save
-// would write the list without it.
+// The company GitHubs this page has shown. One found on a visit while the page is open gets its row too, and saving
+// never drops one this page hasn't shown.
 let shown = new Set();
+let loaded = false; // nothing is saved before the stored settings are on screen
 chrome.storage.onChanged.addListener((c) => {
+  if (c.autoViewed) stored.autoViewed = c.autoViewed.newValue;
   if (!c.sources) return;
+  stored.sources = c.sources.newValue;
   const typed = new Set([...document.querySelectorAll(".source.extra .host")].map((i) => GHHost.parse(i.value)?.host));
   for (const source of GHHost.sources(c.sources.newValue).slice(1)) {
     if (!shown.has(source.host) && !typed.has(source.host)) addRow(source);
@@ -105,12 +127,10 @@ chrome.storage.onChanged.addListener((c) => {
 
 async function load() {
   const s = await chrome.storage.local.get(["sources", "repoContributors", "autoViewed", "notify"]);
+  stored = { sources: s.sources, autoViewed: s.autoViewed };
   const av = { enabled: true, ...(s.autoViewed || {}) };
   const n = { reReview: true, attention: true, threads: true, ready: true, ...(s.notify || {}) };
   const [dotcom, ...extra] = GHHost.sources(s.sources);
-  // The welcome only when the browser doesn't let the extension read these GitHubs yet (Save asks for it).
-  const origins = [dotcom, ...extra].filter((x) => x.enabled).flatMap((x) => GHHost.parse(x.host).origins);
-  $("welcome").hidden = await chrome.permissions.contains({ origins }).catch(() => false);
   $("defaultSource").querySelector(".token").value = dotcom.token;
   $("defaultSource").querySelector(".enabled").checked = dotcom.enabled;
   for (const e of document.querySelectorAll(".source.extra")) e.remove();
@@ -126,57 +146,89 @@ async function load() {
   $("nAttention").checked = n.attention;
   $("nThreads").checked = n.threads;
   $("nReady").checked = n.ready;
+  onScreen = screenState();
+  loaded = true;
+  await checkAccess();
 }
 
-// The GitHubs as typed: { sources, origins }, or null when a row needs fixing (its message says what).
-function readSources() {
-  const on = (row) => row.querySelector(".enabled").checked;
-  const dotcom = $("defaultSource");
-  const sources = [{ host: GHHost.DEFAULT, token: dotcom.querySelector(".token").value.trim(), enabled: on(dotcom) }];
-  const origins = on(dotcom) ? [...GHHost.parse(GHHost.DEFAULT).origins] : [];
-  let ok = true;
-  for (const row of document.querySelectorAll(".source.extra")) {
-    const typed = row.querySelector(".host").value.trim();
-    const token = row.querySelector(".token").value.trim();
-    const error = row.querySelector(".error");
-    error.textContent = "";
-    if (!typed && !token) continue; // left empty
-    const host = GHHost.parse(typed);
-    if (!host) error.textContent = "Type an address ending in .ghe.com.";
-    else if (sources.some((s) => s.host === host.host)) error.textContent = `${host.host} is already in the list.`;
-    if (error.textContent) {
-      ok = false;
-      continue;
-    }
-    row.querySelector(".host").value = host.host;
-    sources.push({ host: host.host, token, enabled: on(row) });
-    if (on(row)) origins.push(...host.origins);
-  }
-  return ok ? { sources, origins } : null;
+// The welcome only when the browser doesn't let the extension read the GitHubs that are on.
+let wanted = [];
+async function checkAccess() {
+  const { sources } = await chrome.storage.local.get("sources");
+  wanted = GHHost.sources(sources).filter((x) => x.enabled).flatMap((x) => GHHost.parse(x.host).origins);
+  $("welcome").hidden = !wanted.length || (await chrome.permissions.contains({ origins: wanted }).catch(() => false));
 }
-
-$("save").onclick = async () => {
-  const typed = readSources();
-  $("status").textContent = typed ? "" : "Not saved: check the addresses above.";
-  $("hostError").textContent = "";
-  if (!typed) return;
-  // The browser must let the extension read those GitHubs (in Firefox it can be switched off per site). Asked first:
-  // the request needs this click, and an await before it would lose that.
-  const allowed = await chrome.permissions.request({ origins: typed.origins }).catch(() => false);
-  if (!allowed) $("hostError").textContent = "The browser doesn't let the extension read all of these: allow them in the extension's site access settings.";
-  const before = GHHost.sources((await chrome.storage.local.get("sources")).sources);
-  await chrome.storage.local.set({
-    sources: typed.sources,
-    repoContributors: parseRepos($("repos").value),
-    autoViewed: { ...((await chrome.storage.local.get("autoViewed")).autoViewed || {}), enabled: $("avEnabled").checked },
-    notify: { reReview: $("nReReview").checked, attention: $("nAttention").checked, threads: $("nThreads").checked, ready: $("nReady").checked },
-  });
-  $("welcome").hidden = true;
-  chrome.runtime.sendMessage({ type: "refresh", force: JSON.stringify(before) !== JSON.stringify(typed.sources) });
-  status();
-  $("status").textContent = "Saved";
-  setTimeout(() => $("status").textContent === "Saved" && ($("status").textContent = ""), 1500);
+// Asked from the click itself: an await before the request would lose it.
+$("allow").onclick = async () => {
+  await chrome.permissions.request({ origins: wanted }).catch(() => false);
+  await checkAccess();
+  chrome.runtime.sendMessage({ type: "refresh", force: true });
 };
+
+// The GitHubs on screen, plus any found meanwhile that this page hasn't shown.
+function readSources(before) {
+  const read = (card, host) => ({ host, token: card.querySelector(".token").value.trim(), enabled: card.querySelector(".enabled").checked });
+  const rows = [...document.querySelectorAll(".source.extra")].filter((r) => r.dataset.host).map((r) => read(r, r.dataset.host));
+  const unseen = before.filter((x) => x.host !== GHHost.DEFAULT && !shown.has(x.host) && !rows.some((r) => r.host === x.host));
+  return GHHost.sources([read($("defaultSource"), GHHost.DEFAULT), ...rows, ...unseen]);
+}
+
+// Every change saves itself: ticks and boxes you leave at once, typing after a short pause (and on closing the tab).
+// Only what was changed here: an old copy of this page, left alone, must never write over newer settings.
+const screenState = () => JSON.stringify([...document.querySelectorAll(".source")].map((c) => [c.dataset.host || "", c.querySelector(".token").value.trim(), c.querySelector(".enabled").checked]).concat([$("repos").value], ["avEnabled", "nReReview", "nAttention", "nThreads", "nReady"].map((id) => $(id).checked)));
+let onScreen = "";
+let pending = 0;
+let saved = 0;
+// Nothing is awaited before the write: a closing tab has no second chance. What it needs from storage is kept at hand
+// in `stored`.
+let stored = {};
+function say(text) {
+  $("status").textContent = text;
+  clearTimeout(saved);
+  if (text === "Saved") saved = setTimeout(() => ($("status").textContent = ""), 1500);
+}
+function save() {
+  clearTimeout(pending);
+  pending = 0;
+  const now = screenState();
+  if (!loaded || now === onScreen) return;
+  onScreen = now;
+  const before = GHHost.sources(stored.sources);
+  const sources = readSources(before);
+  const changedSources = JSON.stringify(before) !== JSON.stringify(sources);
+  stored = { sources, autoViewed: { ...(stored.autoViewed || {}), enabled: $("avEnabled").checked } };
+  chrome.storage.local
+    .set({
+      ...stored,
+      repoContributors: parseRepos($("repos").value),
+      notify: { reReview: $("nReReview").checked, attention: $("nAttention").checked, threads: $("nThreads").checked, ready: $("nReady").checked },
+    })
+    .then(
+      async () => {
+        say("Saved");
+        if (!changedSources) return;
+        chrome.runtime.sendMessage({ type: "refresh", force: true });
+        await checkAccess();
+        status();
+      },
+      (e) => say(`Couldn't save: ${e.message}`)
+    );
+}
+function changed(e) {
+  if (!e.target.matches("input, textarea")) return;
+  clearTimeout(pending);
+  const typing = e.type === "input" && e.target.matches("textarea, input[type=text], input[type=password]");
+  if (typing) pending = setTimeout(save, 600);
+  else save();
+}
+document.addEventListener("input", changed);
+document.addEventListener("change", changed);
+addEventListener("pagehide", () => pending && save());
+// Back on this tab: show what is stored now, so an old copy of the page can't save over newer settings.
+document.addEventListener("visibilitychange", () => {
+  const typingAnAddress = [...document.querySelectorAll(".source.extra")].some((r) => !r.dataset.host && r.querySelector(".host").value);
+  if (document.visibilityState === "visible" && !pending && !typingAnAddress) load();
+});
 
 $("testNotify").onclick = async () => {
   const r = await chrome.runtime.sendMessage({ type: "testNotification" });
@@ -228,5 +280,14 @@ async function status() {
 }
 chrome.storage.onChanged.addListener((c) => Object.keys(c).some((k) => k === "notifyLog" || k.startsWith("authored@")) && status());
 
-load();
+// Opened from a "add a token" button on a GitHub page (options.html#token=<host>): go to that GitHub's token box.
+async function goToToken() {
+  const host = GHHost.parse(new URLSearchParams(location.hash.slice(1)).get("token"))?.host;
+  const card = host === GHHost.DEFAULT ? $("defaultSource") : [...document.querySelectorAll(".source.extra")].find((r) => r.dataset.host === host);
+  if (!host || !card) return;
+  card.classList.add("wanted");
+  card.querySelector(".token").focus({ preventScroll: true });
+  card.scrollIntoView({ block: "center" });
+}
+load().then(goToToken);
 status();

@@ -145,8 +145,11 @@ for (const who of people) {
       ? { host: await page.inputValue(".source.extra .host"), token: await page.inputValue(".source.extra .token") }
       : { host: "github.com", token: await page.inputValue("#defaultSource .token") };
     check("the options page shows it", shown.host === who.host && shown.token === who.token, shown.host);
-    await page.click("#save"); // saving the page as it is must not lose anything either
+    // a change saves the whole page, which must not lose anything either
+    await page.click("#nReady");
+    await page.click("#nReady");
     await page.waitForSelector("#status:text('Saved')");
+    await page.waitForTimeout(500);
     const saved = await b.stored();
     check("saving the options keeps it", list(saved.sources) === list(expected) && !!saved[key("authored")], saved.sources);
   } finally {

@@ -16,6 +16,7 @@
     bar.replaceChildren();
     if (state?.error) {
       bar.textContent = `Git Your PRs Together: ${state.error}`;
+      if (/token/i.test(state.error)) bar.append(GHC.tokenButton("Add a token"));
       return;
     }
     if (!items.length) return;

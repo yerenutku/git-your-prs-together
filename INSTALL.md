@@ -39,7 +39,7 @@ For Firefox, run `npm run package`, then open `about:debugging` → **This Firef
 The options page also has a **Status** section. It shows whether the extension can read GitHub, when it last refreshed, and the last notifications it sent.
 
 ## Adding or removing a GitHub
-A company GitHub appears under **Your GitHubs** on the options page the first time you visit it signed in. To stop the extension there, untick **Enabled** and **Save**; **Remove** forgets it until your next visit. **Add another GitHub** adds one by hand. github.com always stays. Each GitHub can have its own personal access token (optional). Removing one clears the PR data and what you've read there; the others and your settings stay.
+A company GitHub appears under **Your GitHubs** on the options page the first time you visit it signed in. To stop the extension there, untick **Enabled**; **Remove** forgets it until your next visit. **Add another GitHub** adds one by hand. github.com always stays. Each GitHub can have its own personal access token (optional). There is no Save button: changes are saved as you make them. Removing one clears the PR data and what you've read there; the others and your settings stay.
 
 ## Uninstalling
 On the extensions page, click **Remove** on "Git Your PRs Together". This also deletes everything it stored in the browser.

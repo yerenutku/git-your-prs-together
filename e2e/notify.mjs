@@ -119,13 +119,12 @@ try {
   const none = (notes) => notes.length === 0;
   const fits = (notes) => notes.every((x) => x.title.length <= 40 && /\n\S+#\d+$/.test(x.message)); // one line on macOS; PR in the body
 
-  // Change the notification options the way a person does: on the options page, then Save.
+  // Change the notification options the way a person does: on the options page, which saves by itself.
   async function setOption(id, on) {
     const p = await ctx.newPage();
     await p.goto(`chrome-extension://${extId}/options.html`);
     await p.waitForFunction(() => document.querySelector(".source.extra .host")?.value);
     await p.setChecked(`#${id}`, on);
-    await p.click("#save");
     await p.waitForSelector("#status:text('Saved')");
     await p.close();
   }

@@ -293,54 +293,75 @@ async function filesSinceApproval(item, settings, cache) {
   }
 }
 
+// The PRs whose approval from me was dismissed, as the API knows them: which commit I approved, and so which files
+// changed since.
+async function dismissedApprovals(settings) {
+  const me = await getMe(settings);
+  const data = await graphql(
+    DISMISSED_QUERY,
+    { q: `is:pr is:open reviewed-by:${me} -author:${me} archived:false sort:updated-desc`, me },
+    settings
+  );
+  const items = [];
+  for (const pr of data.search?.nodes || []) {
+    if (!pr?.repository) continue;
+    // My latest verdict (comments don't count). Re-approving or requesting changes takes the PR off the list.
+    const last = pr.reviews.nodes[0];
+    if (last?.state !== "DISMISSED") continue;
+    const ev = pr.timelineItems.nodes.filter((e) => e?.review?.id === last.id).pop();
+    if (ev && ev.previousReviewState !== "APPROVED") continue; // a dismissed "changes requested" isn't a lost approval
+    const repo = pr.repository.nameWithOwner;
+    items.push({
+      key: `${repo}#${pr.number}`,
+      repo,
+      number: pr.number,
+      title: pr.title,
+      url: pr.url,
+      isDraft: pr.isDraft,
+      author: pr.author?.login || "ghost",
+      updatedAt: pr.updatedAt,
+      approvedAt: last.submittedAt,
+      approvedSha: last.commit?.oid || null,
+      headSha: pr.headRefOid,
+      reviewId: last.id,
+      dismissedAt: ev?.createdAt || null,
+      dismissedBy: ev?.actor?.login || null,
+    });
+  }
+  items.sort((a, b) => (b.dismissedAt || b.updatedAt).localeCompare(a.dismissedAt || a.updatedAt));
+  const { compareCache = {} } = await settings.store.get("compareCache");
+  for (const k of Object.keys(compareCache)) if (compareCache[k].at < Date.now() - 30 * 864e5) delete compareCache[k];
+  await Promise.all(items.map((i) => filesSinceApproval(i, settings, compareCache).then((f) => (i.since = f))));
+  await settings.store.set({ compareCache });
+  return { me, items };
+}
+
 async function refreshReApprove(settings) {
   if (!settings.token) {
     await settings.store.set({ reApprove: { error: "no-token", items: [], at: Date.now() } });
     return;
   }
   try {
-    const me = await getMe(settings);
-    const data = await graphql(
-      DISMISSED_QUERY,
-      { q: `is:pr is:open reviewed-by:${me} -author:${me} archived:false sort:updated-desc`, me },
-      settings
-    );
-    const items = [];
-    for (const pr of data.search?.nodes || []) {
-      if (!pr?.repository) continue;
-      // My latest verdict (comments don't count). Re-approving or requesting changes takes the PR off the list.
-      const last = pr.reviews.nodes[0];
-      if (last?.state !== "DISMISSED") continue;
-      const ev = pr.timelineItems.nodes.filter((e) => e?.review?.id === last.id).pop();
-      if (ev && ev.previousReviewState !== "APPROVED") continue; // a dismissed "changes requested" isn't a lost approval
-      const repo = pr.repository.nameWithOwner;
-      items.push({
-        key: `${repo}#${pr.number}`,
-        repo,
-        number: pr.number,
-        title: pr.title,
-        url: pr.url,
-        isDraft: pr.isDraft,
-        author: pr.author?.login || "ghost",
-        updatedAt: pr.updatedAt,
-        approvedAt: last.submittedAt,
-        approvedSha: last.commit?.oid || null,
-        headSha: pr.headRefOid,
-        reviewId: last.id,
-        dismissedAt: ev?.createdAt || null,
-        dismissedBy: ev?.actor?.login || null,
-      });
-    }
-    items.sort((a, b) => (b.dismissedAt || b.updatedAt).localeCompare(a.dismissedAt || a.updatedAt));
-    const { compareCache = {} } = await settings.store.get("compareCache");
-    for (const k of Object.keys(compareCache)) if (compareCache[k].at < Date.now() - 30 * 864e5) delete compareCache[k];
-    await Promise.all(items.map((i) => filesSinceApproval(i, settings, compareCache).then((f) => (i.since = f))));
-    await settings.store.set({ compareCache });
+    const { me, items } = await dismissedApprovals(settings);
     await settings.store.set({ reApprove: { me, items, at: Date.now() } });
   } catch (e) {
     console.warn("[companion] re-approve refresh failed", e);
     const prev = (await settings.store.get("reApprove")).reApprove;
     await settings.store.set({ reApprove: { ...(prev || { items: [] }), error: String(e), at: Date.now() } });
+  }
+}
+
+// GitHub's pages don't say which files changed since my approval. With a token the API does: added to what they gave.
+async function addFilesChanged(settings, items) {
+  if (!settings.token || !items.length) return;
+  try {
+    const known = new Map((await dismissedApprovals(settings)).items.map((i) => [i.key.toLowerCase(), i]));
+    for (const item of items) {
+      const found = known.get(item.key.toLowerCase());
+      if (found) Object.assign(item, { approvedSha: found.approvedSha, since: found.since });
+    }
+  } catch (e) {
+    console.warn("[companion] files changed since approval: the API didn't say", settings.host, e);
   }
 }
 
@@ -865,6 +886,11 @@ chrome.runtime.onMessage.addListener((msg, sender, send) => {
   const host = GHHost.parse(sender.url)?.host;
   if (msg.type === "visited" && host && new URL(sender.url).origin === GHHost.parse(host).web) {
     addVisited(host).then(() => send(true));
+    return true;
+  }
+  // "Add a token" on a GitHub page: the options, at that GitHub's token box.
+  if (msg.type === "openOptions" && host) {
+    chrome.tabs.create({ url: `${chrome.runtime.getURL("options.html")}#token=${host}` }).then(() => send(true));
     return true;
   }
   if (msg.type === "watchCount" && host) {

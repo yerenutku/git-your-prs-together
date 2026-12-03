@@ -34,6 +34,15 @@ window.GHC = {
     const href = new URL(url, location.href).href;
     return typeof content !== "undefined" && typeof content?.fetch === "function" ? content.fetch(href, init) : fetch(href, init);
   },
+  // A button to this GitHub's token box on the options page, for what only works with a token.
+  tokenButton(label) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "ghc-token";
+    b.textContent = label;
+    b.onclick = () => GHC.alive() && chrome.runtime.sendMessage({ type: "openOptions" });
+    return b;
+  },
   debounce(fn, ms) {
     let t;
     return (...a) => {

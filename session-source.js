@@ -284,12 +284,14 @@ async function refreshFromSession(settings) {
   const known = new Set([...byUrl.values(), ...mine].map((x) => keyOf(x).toLowerCase()));
   const threadItems = [...found, ...(await seenPrs(settings, me, known))].sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
 
+  await addFilesChanged(settings, reApprove); // needs a token (background.js)
+
   const at = Date.now();
   const byRepoNum = (a, b) => a.repo.localeCompare(b.repo) || a.number - b.number;
   await settings.store.set({
     authored: { me, items: authoredItems, total: mine.length - closed.length, closed, source: "session", at },
     reRequested: { me, items: reRequested, source: "session", at },
-    reApprove: { me, items: reApprove.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)), source: "session", at },
+    reApprove: { me, items: reApprove.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)), source: "session", needsToken: !settings.token, at },
     myThreads: { me, items: threadItems, source: "session", at },
     reReview: { items: moved.sort(byRepoNum), source: "session", at },
   });

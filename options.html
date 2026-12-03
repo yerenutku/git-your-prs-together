@@ -42,12 +42,17 @@
   .token-state[data-kind=bad] { color: var(--bad); }
   #addSource { margin-top: 12px; }
   #welcome { background: var(--tint); border-radius: 8px; padding: 12px 16px; }
-  .savebar { position: sticky; bottom: 0; display: flex; align-items: center; gap: 12px; margin-top: 24px; padding: 12px 0; background: var(--bg); border-top: 1px solid var(--line); }
-  #save { background: #1f883d; border-color: #1f883d; color: #fff; padding: 7px 20px; }
+  .source.wanted { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
+  input[readonly] { color: var(--muted); }
+  #status { position: fixed; right: 16px; bottom: 16px; padding: 8px 16px; border-radius: 999px; background: #1f883d; color: #fff; font-weight: 600; }
+  #status:empty { display: none; }
+  #welcome button { margin-left: 8px; }
+  body { padding-bottom: 64px; }
 </style>
 <h1>Git Your PRs Together</h1>
 
-<p id="welcome" hidden><strong>Welcome!</strong> Click <strong>Save</strong> at the bottom to let the extension read GitHub.</p>
+<p id="welcome" hidden><strong>Welcome!</strong> The browser doesn't let the extension read your GitHub yet. <button id="allow" type="button">Allow access</button></p>
+<small>Changes on this page are saved as you make them.</small>
 
 <h2>Your GitHubs</h2>
 <small>The extension works with all of them at once: each site shows its own pull requests, and notifications come from every one. A company GitHub (<code>yourcompany.ghe.com</code>) appears here once you open it, signed in. <strong>No token is needed</strong>: PR data comes from GitHub's own pages with that sign-in.</small>
@@ -72,12 +77,11 @@
         <small>GitHub may ask you to confirm it's you, then shows the form filled in (scopes <code>repo</code> and <code>read:user</code>): pick an expiry, click <strong>Generate token</strong>, copy it. If your organization uses single sign-on, also click <strong>Configure SSO</strong> next to the new token.</small></div></li>
       <li><div><div class="token-row"><input class="token" type="password" autocomplete="off" spellcheck="false" aria-label="Personal access token" placeholder="Paste it here (ghp_…)" /><button class="reveal" type="button">Show</button></div>
         <div class="token-state" role="status"></div>
-        <small>It's checked as soon as you paste it. Click <strong>Save</strong> to keep it. Empty the box and Save to remove it.</small></div></li>
+        <small>It's checked and saved as soon as you paste it. Empty the box to remove it.</small></div></li>
     </ol>
   </div>
 </template>
 <button id="addSource" type="button">Add another GitHub</button>
-<small id="hostError" class="error"></small>
 <small>You only need to add one by hand if you want it here before visiting it. Self-hosted GitHub Enterprise Server isn't supported yet. Switching one off stops reading it and its notifications. Removing it forgets what was read from it, and it comes back if you visit it again.</small>
 
 <h2>Pickers and files</h2>
@@ -109,6 +113,6 @@
 <small>Last notifications sent:</small>
 <ul id="notifyLog"><li><small>none yet</small></li></ul>
 
-<div class="savebar"><button id="save">Save</button> <span id="status" role="status"></span></div>
+<div id="status" role="status"></div>
 <script src="host.js"></script>
 <script src="options.js"></script>

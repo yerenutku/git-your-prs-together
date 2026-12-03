@@ -549,10 +549,16 @@
     head.append(right);
     panel.append(head);
     if (data?.error === "no-token") {
-      panel.append(el("p", "ghc-tp-empty", "Add a personal access token in the Git Your PRs Together options to use this tab."));
+      const p = el("p", "ghc-tp-empty", "This tab needs a personal access token. ");
+      p.append(GHC.tokenButton("Add a token"));
+      panel.append(p);
       return false;
     }
-    if (data?.error) panel.append(el("p", "ghc-tp-error", `Last refresh failed: ${data.error}`));
+    if (data?.error) {
+      const p = el("p", "ghc-tp-error", `Last refresh failed: ${data.error}`);
+      if (/token/i.test(data.error)) p.append(" ", GHC.tokenButton("Token settings"));
+      panel.append(p);
+    }
     return true;
   }
 
@@ -643,6 +649,11 @@
       list.append(row(href, i.title, i.isDraft, "OPEN", `${showAll ? i.repo : ""}#${i.number} · ${i.author}`, chips, true));
     }
     panel.append(list);
+    if (reApprove.needsToken) {
+      const p = el("p", "ghc-tp-hint", "See which files changed since your approval: ");
+      p.append(GHC.tokenButton("Add a token"));
+      panel.append(p);
+    }
   }
 
   // ---------- "Authored by me": count of my open PRs, one state each ----------

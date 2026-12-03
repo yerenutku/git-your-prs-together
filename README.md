@@ -45,6 +45,7 @@ When a page loads, a little poop flies in from the left to a fan beside GitHub's
 - **Each one has an Enabled switch.** Switched off, it isn't read, notified or changed on screen; its token and data are kept. Switching it on again doesn't replay what happened meanwhile.
 - **Updating from 0.8** keeps your GitHub, token and settings. github.com is switched on next to it.
 - **Each site shows its own pull requests:** counters, states, My threads and Re-review on github.com are about github.com, and on your company's address about that one. **Notifications come from all of them.**
+- **No Save button:** the options page saves each change as you make it.
 - **A token per GitHub**, each optional, and each only ever sent to its own GitHub. The options page links to GitHub's token form (name and scopes filled in) and checks a pasted token at once: whose it is, whether GitHub refuses it, or lacks the `repo` scope.
 - Not signed in to github.com because you only use your company's GitHub? Then github.com is left alone: no error bar there. The options page says so.
 - Removing a GitHub forgets what was read from it.
@@ -93,7 +94,7 @@ Replaces "Assigned to me" in the PR dashboard sidebar.
 - On a repo's PR page it shows that repo; "All repos" switches to everything.
 
 ### "Re-review" tab
-- PRs whose approval from you was dismissed, usually by a new push. Listed in the panel and under the tab, with how many files changed since your approval (with a token).
+- PRs whose approval from you was dismissed, usually by a new push. Listed in the panel and under the tab, with how many files changed since your approval (with a token: the panel has an **Add a token** button that takes you to the right box).
 - Opens straight to "changes since my approval" when the approved commit is known (token), else to Files changed.
 
 ### Re-review bar

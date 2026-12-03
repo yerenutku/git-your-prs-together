@@ -72,7 +72,7 @@ The full list of what the extension does, so that nothing gets forgotten or brok
 | Open only by default; "Show closed too" is remembered | `content/pulls.js` | notify |
 | On a repo's PR page: that repo, with "All repos" | `content/pulls.js` | **no test** |
 | "Re-review": PRs whose approval was dismissed, tab list and panel | `content/pulls.js` | notify (count only) |
-| Files changed since my approval, and opening that comparison (**needs a token**) | `background.js` | notify (the notification's link) |
+| Files changed since my approval, and opening that comparison (**needs a token**) | `background.js` | host, notify (the notification's link) |
 | Bottom bar: reviewed PRs with new commits; × hides until the next push | `content/statusbar.js` | **no test** |
 | Counter on "Review requests", with a +N / −N bubble | `content/pulls.js` | **no test** |
 
@@ -111,7 +111,11 @@ The full list of what the extension does, so that nothing gets forgotten or brok
 |---|---|---|
 | GitHubs: address, token, Enabled, Remove | `options.js` | host, upgrade |
 | Token: link to GitHub's form (name and scopes filled in), Show/Hide, checked when pasted (whose, refused, missing `repo`), only with its own GitHub | `options.js` | host |
-| Token part hidden for an empty company entry; Save bar always visible, says "Unsaved changes" | `options.html`, `options.js` | host |
+| Token part hidden for an empty company entry | `options.html`, `options.js` | host |
+| No Save button: changes save by themselves (typing after a pause or on closing the tab), "Saved" shows; a half-typed address is never saved | `options.js` | host |
+| Remove asks first when a token would be deleted | `options.js` | host |
+| "Allow access" when the browser doesn't let the extension read a GitHub | `options.js` | **no test** |
+| "Add a token" buttons (Re-review panel, token errors, red bar) open the options at that GitHub's token box | `content/common.js`, `content/pulls.js`, `content/statusbar.js`, `background.js` | host (panel), **no test** for the errors and bar |
 | Contributor lists per repo | `options.js` | upgrade (kept) |
 | Auto-viewed on/off, notification kinds | `options.js` | notify, upgrade |
 | "Send a test notification" | `options.js` | **no test** |

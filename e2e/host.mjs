@@ -149,34 +149,43 @@ try {
   check("a good token says whose it is", /Works: signed in as octo/.test(await type("#defaultSource", "good-token")), await state("#defaultSource"));
   check("a refused one says so", /doesn't accept this token/.test(await type("#defaultSource", "wrong-token")), await state("#defaultSource"));
   check("one without the repo scope is warned about", /lacks the repo scope/.test(await type("#defaultSource", "narrow-token")), await state("#defaultSource"));
-  check("the save bar says there are unsaved changes, and checking saves nothing", (await page.textContent("#status")) === "Unsaved changes" && !(await stored()).sources?.[0]?.token, await page.textContent("#status"));
+  await page.waitForTimeout(900);
+  check("what's in a token box is saved by itself, with no Save button", (await stored()).sources?.[0]?.token === "narrow-token" && (await page.locator("#save").count()) === 0, (await stored()).sources);
   await page.click("#defaultSource .reveal");
   check("Show shows the token", (await page.getAttribute("#defaultSource .token", "type")) === "text", null);
   await page.fill(".source.extra .host", "acme.ghe.com");
   await type(".source.extra", "acme-token");
   check("each token is checked with its own GitHub only", checked.at(-1) === "api.acme.ghe.com acme-token" && checked.slice(0, -1).every((c) => c.startsWith("api.github.com ")), checked);
   await page.screenshot({ path: path.join(OUT, "host-0-token.png"), fullPage: true });
+  // Those tokens were saved and used as they were typed: start over as if never.
+  await page.waitForTimeout(2000);
+  await sw.evaluate(() => chrome.storage.local.clear());
+  await page.waitForTimeout(800);
   await page.reload();
   await page.waitForTimeout(500);
   await page.click("#addSource");
 
   console.log("\nA wrong address, a duplicate");
+  await page.fill(".source.extra .host", "acme.ghe.co");
+  await page.waitForTimeout(900);
+  check("a half-typed address is left alone: no message, nothing added", (await page.textContent(".source.extra .error")) === "" && list(GHSources(await stored())) === only, (await stored()).sources);
   await page.fill(".source.extra .host", "gitlab.com");
-  await page.click("#save");
+  await page.press(".source.extra .host", "Enter");
   check("another site is refused with a message", /ghe\.com/.test(await page.textContent(".source.extra .error")), await page.textContent(".source.extra .error"));
   await page.fill(".source.extra .host", "github.com");
-  await page.click("#save");
+  await page.press(".source.extra .host", "Enter");
   check("github.com can't be added twice", /already in the list/.test(await page.textContent(".source.extra .error")), await page.textContent(".source.extra .error"));
-  check("and nothing is saved", !(await stored()).sources, (await stored()).sources);
+  check("and neither is saved", list(GHSources(await stored())) === only, (await stored()).sources);
 
   console.log("\nAdding acme.ghe.com, with its token");
   await page.fill(".source.extra .host", "https://acme.ghe.com/pulls");
+  await page.press(".source.extra .host", "Tab");
   await page.fill(".source.extra .token", "acme-token");
-  await page.click("#save");
   await page.waitForSelector("#status:text('Saved')");
+  await page.waitForTimeout(900);
   await page.screenshot({ path: path.join(OUT, "host-2-saved.png"), fullPage: true });
   check("stores both, github.com first", list((await stored()).sources) === list([{ host: "github.com", token: "", enabled: true }, { host: "acme.ghe.com", token: "acme-token", enabled: true }]), (await stored()).sources);
-  check("shows the cleaned-up address", (await page.inputValue(".source.extra .host")) === "acme.ghe.com", await page.inputValue(".source.extra .host"));
+  check("shows the cleaned-up address, now fixed", (await page.inputValue(".source.extra .host")) === "acme.ghe.com" && (await page.getAttribute(".source.extra .host", "readonly")) !== null, await page.inputValue(".source.extra .host"));
   await page.waitForTimeout(500);
   check("registers the page scripts for both", JSON.stringify(await registered()) === both, await registered());
   await poll();
@@ -212,7 +221,6 @@ try {
   world.dotcom.pageData = false;
   await page.reload();
   await page.fill("#defaultSource .token", "dotcom-token");
-  await page.click("#save");
   await page.waitForSelector("#status:text('Saved')");
   await sw.evaluate(() => (self.__tokens = []));
   await poll();
@@ -222,12 +230,58 @@ try {
   delete world.dotcom.pageData;
   await poll();
 
+  console.log("\nWhat needs a token offers to add one");
+  const setToken = (token) => sw.evaluate(async (token) => {
+    const { sources } = await chrome.storage.local.get("sources");
+    await chrome.storage.local.set({ sources: sources.map((s) => (s.host === "acme.ghe.com" ? { ...s, token } : s)) });
+  }, token);
+  await setToken("");
+  world.dismissed = [{ repo: "acme/web", number: 41, title: "Bump SDK", author: "dave", approvedSha: "old1", headSha: "new1", approvedAt: ago(60), dismissedAt: ago(5) }];
+  await poll();
+  const gh = await ctx.newPage();
+  await gh.goto(`${ACME}/pulls/authored`);
+  await gh.click("[data-ghc-threads='reapprove'] a");
+  await gh.waitForSelector("#ghc-threads-panel .ghc-tp-row");
+  const hint = await gh.locator("#ghc-threads-panel .ghc-tp-hint").innerText({ timeout: 3000 }).catch(() => "");
+  check("without a token, the Re-review panel says how to see the files changed", /files changed/.test(hint) && /Add a token/.test(hint), hint);
+  await gh.screenshot({ path: path.join(OUT, "host-7-add-token.png") });
+  const [opened] = await Promise.all([ctx.waitForEvent("page"), gh.click("#ghc-threads-panel .ghc-token")]);
+  await opened.waitForSelector(".source.wanted");
+  check("its button opens the options at that GitHub's token box", opened.url() === `${optionsUrl}#token=acme.ghe.com` && (await opened.evaluate(() => document.activeElement.matches(".source.extra .token"))), opened.url());
+  await opened.fill(".source.extra .token", "acme-token");
+  await opened.waitForSelector("#status:text('Saved')");
+  await opened.close({ runBeforeUnload: true });
+  await poll();
+  const since = (await stored())["reApprove@acme.ghe.com"]?.items?.[0]?.since;
+  check("with the token, the files changed since my approval are known, from GitHub's pages plus the API", since?.files === 1, (await stored())["reApprove@acme.ghe.com"]);
+  await gh.waitForTimeout(800);
+  const panel = await gh.locator("#ghc-threads-panel").innerText({ timeout: 2000 }).catch(() => "");
+  check("the panel shows it, and the button is gone", /1 file changed/.test(panel) && !/Add a token/.test(panel), panel);
+  await gh.close();
+  world.dismissed = [];
+  await poll();
+
+  console.log("\nAn options page left open, while settings change elsewhere");
+  await page.reload();
+  await page.waitForTimeout(500);
+  await page.focus(".source.extra .token");
+  await setToken("newer-token");
+  await page.dispatchEvent(".source.extra .token", "change"); // as when it loses focus with nothing typed
+  await page.waitForTimeout(800);
+  check("it doesn't write its old values over the newer ones", (await stored()).sources[1].token === "newer-token", (await stored()).sources);
+  await setToken("acme-token");
+
+  console.log("\nClosing the tab right after typing");
+  const typing = await ctx.newPage();
+  await typing.goto(optionsUrl);
+  await typing.waitForTimeout(500);
+  await typing.locator("#repos").pressSequentially("acme/app: alice");
+  await typing.close({ runBeforeUnload: true });
+  await new Promise((r) => setTimeout(r, 800));
+  check("what was typed is saved", JSON.stringify((await stored()).repoContributors) === '{"acme/app":["alice"]}', (await stored()).repoContributors);
+
   console.log("\nSwitching one off and on again");
-  const save = async () => {
-    await page.click("#save");
-    await page.waitForSelector("#status:text('Saved')");
-    await page.waitForTimeout(1800); // "Saved" has cleared again
-  };
+  const save = () => page.waitForTimeout(1000); // saves by itself
   await page.reload();
   await page.uncheck(".source.extra .enabled");
   await save();
@@ -291,10 +345,14 @@ try {
   console.log("\nRemoving acme.ghe.com");
   await page.reload();
   await page.check("#defaultSource .enabled");
+  let asked = "";
+  page.once("dialog", (d) => ((asked = d.message()), d.dismiss()));
   await page.click(".source.extra .remove");
-  await page.click("#save");
-  await page.waitForSelector("#status:text('Saved')");
-  await page.waitForTimeout(800);
+  await page.waitForTimeout(500);
+  check("Remove asks first when a token would be lost; saying no keeps it", /token/.test(asked) && (await entry()).length === 1 && (await stored()).sources.length === 2, asked);
+  page.once("dialog", (d) => d.accept());
+  await page.click(".source.extra .remove");
+  await page.waitForTimeout(1200);
   s = await stored();
   check("only github.com is left", list(s.sources) === list([{ host: "github.com", token: "", enabled: true }]), s.sources);
   check("its row is gone", (await entry()).length === 0, await entry());
