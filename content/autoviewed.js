@@ -206,7 +206,7 @@
     busy = false;
   }
 
-  // Debug: re-open every file.
+  // The "Uncheck all viewed" button: re-open every file.
   async function uncheckAll() {
     if (busy) return;
     busy = true;
@@ -297,7 +297,7 @@
 
   const resetBtn = document.createElement("button");
   resetBtn.id = "ghc-uncheck-all";
-  resetBtn.textContent = "Uncheck all viewed (debug)";
+  resetBtn.textContent = "Uncheck all viewed";
   resetBtn.hidden = true;
   resetBtn.onclick = uncheckAll;
   document.documentElement.appendChild(resetBtn);

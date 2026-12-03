@@ -105,6 +105,7 @@ The full list of what the extension does, so that nothing gets forgotten or brok
 | The page stays put while a file collapses | `content/autoviewed.js` | pages |
 | "Auto" switch per file, remembered per PR | `content/autoviewed.js` | pages |
 | Floating pause switch; off entirely in the options | `content/autoviewed.js`, `options.js` | pages |
+| "Uncheck all viewed" button (bottom left) un-ticks every file; a file is ticked again only after it's read again | `content/autoviewed.js` | pages |
 
 ## Options page
 | Behaviour | Code | Tested by |

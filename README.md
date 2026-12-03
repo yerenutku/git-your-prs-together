@@ -118,6 +118,7 @@ Hides people who aren't contributors of the repo. Same list as the reviewer pick
 In "Files changed", a file is ticked as Viewed once you've read it: its first and last line have both been on screen, and it has scrolled out of the top. The last files on the page are ticked when you finish (pointing at the review button or another PR tab, or leaving the page).
 - An **Auto** switch on every file header turns this off for that file (remembered per PR).
 - A floating switch pauses the feature, for example while searching the page.
+- **Uncheck all viewed** (bottom left) un-ticks every file, to go through them again.
 - Switch it off completely in the options.
 
 ## Install

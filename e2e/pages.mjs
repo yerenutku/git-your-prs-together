@@ -328,6 +328,24 @@ async function autoviewed() {
   await openOptions();
   check("resuming with the floating switch shows in the options too", await options.isChecked("#avEnabled"), null);
   await options.close();
+
+  console.log("\n\"Uncheck all viewed\"");
+  const resetAll = "#ghc-uncheck-all";
+  await openAtEnd();
+  await page.$eval("#submit-review", (b) => b.click()); // all of them ticked
+  await settle(300);
+  const label = await page.textContent(resetAll);
+  check("\"Files changed\" has the button, bottom left", (await page.isVisible(resetAll)) && label === "Uncheck all viewed" && (await ticked()).length === ALL.length, { label, ticked: await ticked() });
+  await page.click(resetAll);
+  await settle(2000);
+  check("it un-ticks every file, and none is ticked again just for being on screen", same(await ticked(), []), await ticked());
+  await to(0);
+  await read(A);
+  await waitTicked([A]);
+  check("a file read again is ticked again", same(await ticked(), [A]), await ticked());
+  await page.goto(`${WEB}/acme/app/pull/11`);
+  await settle(500);
+  check("…hidden on the PR's other tabs", !(await page.isVisible(resetAll)), null);
   await page.close();
   delete world.files;
 }
