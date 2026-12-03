@@ -109,12 +109,17 @@
     return q.replace(/\s+/g, " ").trim();
   }
   const asked = new Set();
+  let noToken = false; // the worker said it has no token for this GitHub: there is no second way to count
   function rrCount(q) {
     if (!asked.has(q)) {
       asked.add(q);
-      chrome.runtime.sendMessage({ type: "watchCount", q });
+      chrome.runtime.sendMessage({ type: "watchCount", q }).then((r) => {
+        if (!r?.noToken || !GHC.alive()) return;
+        noToken = true;
+        renderBadge();
+      });
     }
-    return counts[q]?.count ?? null;
+    return noToken ? null : counts[q]?.count ?? null; // a count stored while there was a token is stale
   }
 
   // Primary source: the tab's own page. GitHub serves its data as JSON (with openCount) to the logged-in browser,
@@ -176,7 +181,11 @@
       const q = tabQuery(tab);
       target = rrCount(q);
       source = q;
-      err = counts[q]?.error ? `${page?.error ? page.error + "; " : ""}${counts[q].error}` : null;
+      if (noToken) {
+        // Say why GitHub's own count failed: nothing else is coming.
+        err = page?.error || "this page has no tab to count from";
+        source = href || q;
+      } else err = counts[q]?.error ? `${page?.error ? page.error + "; " : ""}${counts[q].error}` : null;
     }
     const why = `[companion] review badge: ${source} → ${target ?? (err ? "error " + err : "loading")}`;
     if (why !== lastLog) console.log((lastLog = why));

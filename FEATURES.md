@@ -73,8 +73,9 @@ The full list of what the extension does, so that nothing gets forgotten or brok
 | On a repo's PR page: that repo, with "All repos" | `content/pulls.js` | pages |
 | "Re-review": PRs whose approval was dismissed, tab list and panel | `content/pulls.js` | notify (count only) |
 | Files changed since my approval, and opening that comparison (**needs a token**) | `background.js` | host, notify (the notification's link) |
-| Bottom bar: reviewed PRs with new commits; × hides until the next push | `content/statusbar.js` | pages (not the token path) |
-| Counter on "Review requests", with a +N / −N bubble | `content/pulls.js` | pages (not the token fallback) |
+| Bottom bar: reviewed PRs with new commits; × hides until the next push, in every tab | `content/statusbar.js` | pages (not the token path) |
+| Counter on "Review requests", with a +N / −N bubble; needs no token | `content/pulls.js` | pages |
+| If GitHub's own count fails: counted through the API with a token, else "!" with the reason | `content/pulls.js`, `background.js` | pages |
 
 ## Reviewer picker
 | Behaviour | Code | Tested by |

@@ -893,8 +893,13 @@ chrome.runtime.onMessage.addListener((msg, sender, send) => {
     chrome.tabs.create({ url: `${chrome.runtime.getURL("options.html")}#token=${host}` }).then(() => send(true));
     return true;
   }
+  // The count through the API, for when a page can't count it itself. Only possible with a token: say so if not.
   if (msg.type === "watchCount" && host) {
-    refreshCounts(host, msg.q).then(() => send(true));
+    getSources().then(async (sources) => {
+      const noToken = !sources.find((s) => s.host === host)?.token;
+      if (!noToken) await refreshCounts(host, msg.q);
+      send({ noToken });
+    });
     return true;
   }
   if (msg.type === "prSeen" && host) {

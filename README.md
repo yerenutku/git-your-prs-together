@@ -98,10 +98,10 @@ Replaces "Assigned to me" in the PR dashboard sidebar.
 - Opens straight to "changes since my approval" when the approved commit is known (token), else to Files changed.
 
 ### Re-review bar
-A bar at the bottom of every GitHub page lists the PRs you reviewed that got new commits since your last review. × hides one until its next push.
+A bar at the bottom of every GitHub page lists the PRs you reviewed that got new commits since your last review. × hides one until its next push, in every tab.
 
 ### Review requests counter
-A red counter on the "Review requests" tab, counted from GitHub's own page. When the number changes, a +N or −N bubble flies in.
+A red counter on the "Review requests" tab, counted from GitHub's own page. When the number changes, a +N or −N bubble flies in. No token needed; if GitHub's own count can't be read and there is no token to count with instead, it shows "!" and the reason.
 
 ### Reviewer picker: contributors first
 In a PR's "Reviewers" picker:

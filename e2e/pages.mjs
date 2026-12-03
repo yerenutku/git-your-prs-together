@@ -362,8 +362,8 @@ async function bar() {
   ];
   const page = await ctx.newPage();
   await page.emulateMedia({ reducedMotion: "reduce" }); // the bar bounces, which makes it hard to click
-  const chips = () =>
-    page.evaluate(() => {
+  const chips = (tab = page) =>
+    tab.evaluate(() => {
       const b = document.querySelector("#ghc-bar");
       if (!b || b.hidden || !b.getClientRects().length) return null;
       return {
@@ -371,9 +371,9 @@ async function bar() {
         items: [...b.querySelectorAll(".ghc-chip a")].map((a) => ({ text: a.textContent, href: a.getAttribute("href"), tip: a.title })),
       };
     });
-  const numbers = async () => (await chips())?.items.map((i) => Number(i.text.match(/#(\d+)/)[1])) ?? null;
-  const waitBar = async (expected) => {
-    await page.waitForFunction(
+  const numbers = async (tab) => (await chips(tab))?.items.map((i) => Number(i.text.match(/#(\d+)/)[1])) ?? null;
+  const waitBar = async (expected, tab = page) => {
+    await tab.waitForFunction(
       (expected) => {
         const b = document.querySelector("#ghc-bar");
         const got = !b || b.hidden ? null : [...b.querySelectorAll(".ghc-chip a")].map((a) => Number(a.textContent.match(/#(\d+)/)[1]));
@@ -382,7 +382,7 @@ async function bar() {
       expected,
       { timeout: 5000 }
     ).catch(() => {});
-    return numbers();
+    return numbers(tab);
   };
   const dismiss = (n) => page.click(`#ghc-bar .ghc-chip:has(a[href$='/pull/${n}']) button`);
 
@@ -398,8 +398,19 @@ async function bar() {
   await page.goto(`${WEB}/acme/app/issues`);
   await waitBar([33, 31]);
   const tip = await page.getAttribute("#ghc-bar .ghc-chip button", "title");
+  const already = await ctx.newPage(); // a second tab, open before the click
+  await already.goto(`${WEB}/acme/app/pulls`);
+  await waitBar([33, 31], already);
   await dismiss(31);
   check("× hides that one", tip === "Dismiss until next push" && same(await waitBar([33]), [33]) && (await chips())?.label === "Re-review (1)", await chips());
+  check("…in a tab that was already open too, without a reload", same(await waitBar([33], already), [33]), await numbers(already));
+  await already.close();
+  const later = await ctx.newPage();
+  await later.goto(`${WEB}/acme/app/issues`);
+  check("…and in a tab opened afterwards", same(await waitBar([33], later), [33]), await numbers(later));
+  await later.close();
+  const kept = await stored("barDismissed");
+  check("it is stored for this GitHub, for that commit", same(Object.keys(kept || {}), ["acme/web#31@new1"]), kept);
   await page.reload();
   await waitBar([33]);
   await page.goto(`${WEB}/pulls`);
@@ -489,6 +500,28 @@ async function counter() {
   await page.emulateMedia({ reducedMotion: "reduce" });
   b = await load(3);
   check("with reduced motion the number just changes", b?.text === "3" && b.bubbles.length === 0, b);
+
+  // GitHub's own count stops working (it changed its page data, say).
+  const broken = (route) => route.fulfill({ status: 500, contentType: "application/json", body: "{}" });
+  const countPage = `${WEB}/pulls/review-requested`;
+  const setToken = (token) =>
+    sw.evaluate(async (token) => {
+      const list = GHHost.sources((await chrome.storage.local.get("sources")).sources);
+      for (const s of list) if (s.host === "acme.ghe.com") s.token = token;
+      await chrome.storage.local.set({ sources: list });
+    }, token);
+  await ctx.route(countPage, broken);
+  b = await load(3, "!");
+  check("no token and GitHub can't be counted: \"!\" and the reason, not \"…\" for ever", b?.text === "!" && b.zero && /Couldn't count review requests: page data unavailable \(500\)/.test(b.title), b);
+  await setToken("fake-token");
+  b = await load(4);
+  check("with a token it counts through the API instead", b?.text === "4" && b.title === "4 open review requests", b);
+  await setToken("");
+  b = await load(4, "!");
+  check("token removed again: \"!\", not the number the API gave earlier", b?.text === "!", b);
+  await ctx.unroute(countPage, broken);
+  b = await load(6);
+  check("GitHub can be counted again: the number is back, without any token", b?.text === "6", b);
   await page.close();
   delete world.reviewRequests;
 }

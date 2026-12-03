@@ -165,7 +165,11 @@ export function handle(world, req) {
   if (u.origin === API) {
     if (path === "/user") return { json: { login: world.me } };
     if (path === "/graphql") return { json: { data: graphql(world, JSON.parse(req.body || "{}")) } };
-    if (path === "/search/issues") return { json: { total_count: 0, items: [] } };
+    if (path === "/search/issues") {
+      // Only the "Review requests" count is searched for here (the extension's API fallback for that tab).
+      const rr = /(^|\s)review-requested:/.test(u.searchParams.get("q") || "");
+      return { json: { total_count: rr ? (world.reviewRequests || []).length : 0, items: [] } };
+    }
     if (/\/compare\//.test(path)) return { json: { status: "ahead", ahead_by: 1, files: [{ filename: "src/app.ts" }] } };
     if (/\/pulls\/\d+\/files$/.test(path)) return { json: [{ filename: "src/app.ts" }] };
     return { status: 404, json: { message: `fake api: no ${path}` } };

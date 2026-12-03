@@ -17,7 +17,7 @@ Three features act on GitHub for you, and GitHub saves the result under your acc
 ## What it stores
 Everything is stored in your browser's extension storage (`chrome.storage.local` / `browser.storage.local`) on your device:
 - your settings, including the optional personal access tokens;
-- the PR data above and which comments and notifications you've already seen;
+- the PR data above, which comments and notifications you've already seen, and which re-review reminders you dismissed;
 - the merge method you last used in each repository.
 
 Removing the extension deletes all of it.
