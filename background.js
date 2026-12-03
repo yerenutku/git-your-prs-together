@@ -1,19 +1,40 @@
 // Service worker: gets the PR data (GitHub's own page data with the browser's sign-in, else the API with the token),
 // stores it for the content scripts, and shows the desktop notifications.
-// GHHost (which GitHub), GHCState (shared with the sidebar), refreshFromSession. Firefox has no service worker here:
+// Each GitHub in the list (host.js: github.com plus any added tenants) is read, stored and notified on its own.
+// GHHost (which GitHubs), GHCState (shared with the sidebar), refreshFromSession. Firefox has no service worker here:
 // it loads these files as a background page, listed in its manifest (scripts/package.mjs).
 if (typeof importScripts === "function") importScripts("host.js", "content/prstate.js", "session-source.js");
 
 const DEFAULTS = {
-  apiBase: "", // set on the options page (GHHost): nothing runs until then
-  token: "",
+  sources: [], // [{ host, token }], set on the options page; github.com is there even when this is empty (GHHost)
   repoContributors: {}, // { "owner/repo": ["login", ...] } manual override
   autoViewed: { enabled: true },
   notify: { reReview: true, attention: true, threads: true, ready: true },
 };
 const IS_FIREFOX = chrome.runtime.getURL("").startsWith("moz-extension:");
 
+// What is kept per GitHub, under "<key>@<host>" (the contributor caches "contribWeb:<repo>" too).
+const PER_HOST_KEYS = ["authored", "myThreads", "reRequested", "reApprove", "reReview", "tabCounts", "watchedQueries", "threadSeen", "followCache", "compareCache", "notifyState", "rrShown", "auPulsed", "autoViewedSkip"];
+
+// Up to 0.8 there was one GitHub (apiBase) with one token, and its data under the plain keys. Move all of it under that
+// GitHub, so nothing notified before is notified again. The token only ever goes to the GitHub it was entered for.
+async function migrate() {
+  const all = await chrome.storage.local.get(null);
+  const host = GHHost.parse(all.apiBase)?.host;
+  if (!host) return;
+  const store = GHHost.store(host);
+  const keys = Object.keys(all).filter((k) => PER_HOST_KEYS.includes(k) || (k.startsWith("contribWeb:") && !k.includes("@")));
+  await chrome.storage.local.set({
+    sources: GHHost.sources([{ host, token: all.token }]),
+    ...Object.fromEntries(keys.map((k) => [store.key(k), all[k]])),
+    ...(all.authored?.me || all.myThreads?.me ? { [store.key("everWorked")]: true } : {}),
+  });
+  await chrome.storage.local.remove([...keys, "apiBase", "token"]);
+}
+const migrated = migrate().catch((e) => console.warn("[companion] moving the stored data failed", e));
+
 async function getSettings() {
+  await migrated;
   const s = await chrome.storage.local.get(Object.keys(DEFAULTS));
   return {
     ...DEFAULTS,
@@ -21,6 +42,16 @@ async function getSettings() {
     autoViewed: { ...DEFAULTS.autoViewed, ...(s.autoViewed || {}) },
     notify: { ...DEFAULTS.notify, ...(s.notify || {}) },
   };
+}
+
+// The settings once per GitHub: what everything below works with.
+async function getSources() {
+  const settings = await getSettings();
+  const list = GHHost.sources(settings.sources);
+  return list.map(({ host, token }) => {
+    const { web, api } = GHHost.parse(host);
+    return { ...settings, host, token, web, apiBase: api, store: GHHost.store(host), multi: list.length > 1 };
+  });
 }
 
 async function api(path, settings) {
@@ -53,8 +84,7 @@ async function apiAll(path, settings) {
 }
 
 // PRs I reviewed whose head commit moved after my last review.
-async function computeReReview() {
-  const settings = await getSettings();
+async function computeReReview(settings) {
   if (!settings.token) return { error: "no-token", items: [] };
 
   const me = (await api("/user", settings)).login;
@@ -92,11 +122,11 @@ async function computeReReview() {
 
 // ---- /pulls dashboard: review-request count + "My threads" ----
 
-let meCache = null;
+const meCache = new Map(); // GitHub + token -> my login there
 async function getMe(settings) {
-  if (meCache) return meCache;
-  meCache = (await api("/user", settings)).login;
-  return meCache;
+  const id = `${settings.apiBase} ${settings.token}`;
+  if (!meCache.has(id)) meCache.set(id, (await api("/user", settings)).login);
+  return meCache.get(id);
 }
 
 async function graphqlFull(query, variables, settings) {
@@ -184,13 +214,9 @@ function summarizePr(pr, me) {
   };
 }
 
-let lastDashboard = 0;
-async function refreshDashboard(force) {
-  if (!force && Date.now() - lastDashboard < 30_000) return; // page loads ask for a refresh too: don't hammer the API
-  lastDashboard = Date.now();
-  const settings = await getSettings();
+async function refreshDashboard(settings) {
   if (!settings.token) {
-    await chrome.storage.local.set({ myThreads: { error: "no-token", items: [], at: Date.now() } });
+    await settings.store.set({ myThreads: { error: "no-token", items: [], at: Date.now() } });
     return;
   }
   try {
@@ -211,13 +237,13 @@ async function refreshDashboard(force) {
       if (s) byKey.set(s.key, s);
     }
     const items = [...byKey.values()].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-    await chrome.storage.local.set({
+    await settings.store.set({
       myThreads: { me, items, at: Date.now() },
     });
   } catch (e) {
     console.warn("[companion] dashboard refresh failed", e);
-    const prev = (await chrome.storage.local.get("myThreads")).myThreads;
-    await chrome.storage.local.set({ myThreads: { ...(prev || { items: [] }), error: String(e), at: Date.now() } });
+    const prev = (await settings.store.get("myThreads")).myThreads;
+    await settings.store.set({ myThreads: { ...(prev || { items: [] }), error: String(e), at: Date.now() } });
   }
 }
 
@@ -266,10 +292,9 @@ async function filesSinceApproval(item, settings, cache) {
   }
 }
 
-async function refreshReApprove() {
-  const settings = await getSettings();
+async function refreshReApprove(settings) {
   if (!settings.token) {
-    await chrome.storage.local.set({ reApprove: { error: "no-token", items: [], at: Date.now() } });
+    await settings.store.set({ reApprove: { error: "no-token", items: [], at: Date.now() } });
     return;
   }
   try {
@@ -306,15 +331,15 @@ async function refreshReApprove() {
       });
     }
     items.sort((a, b) => (b.dismissedAt || b.updatedAt).localeCompare(a.dismissedAt || a.updatedAt));
-    const { compareCache = {} } = await chrome.storage.local.get("compareCache");
+    const { compareCache = {} } = await settings.store.get("compareCache");
     for (const k of Object.keys(compareCache)) if (compareCache[k].at < Date.now() - 30 * 864e5) delete compareCache[k];
     await Promise.all(items.map((i) => filesSinceApproval(i, settings, compareCache).then((f) => (i.since = f))));
-    await chrome.storage.local.set({ compareCache });
-    await chrome.storage.local.set({ reApprove: { me, items, at: Date.now() } });
+    await settings.store.set({ compareCache });
+    await settings.store.set({ reApprove: { me, items, at: Date.now() } });
   } catch (e) {
     console.warn("[companion] re-approve refresh failed", e);
-    const prev = (await chrome.storage.local.get("reApprove")).reApprove;
-    await chrome.storage.local.set({ reApprove: { ...(prev || { items: [] }), error: String(e), at: Date.now() } });
+    const prev = (await settings.store.get("reApprove")).reApprove;
+    await settings.store.set({ reApprove: { ...(prev || { items: [] }), error: String(e), at: Date.now() } });
   }
 }
 
@@ -322,35 +347,41 @@ async function refreshReApprove() {
 // (e.g. "is:pr is:open review-requested:@me repo:o/r"), we keep it fresh while it's being looked at.
 const WATCH_TTL = 24 * 60 * 60 * 1000;
 let countsChain = Promise.resolve();
-function refreshCounts(onlyQ) {
+// With a host and a query: that GitHub's count for it, now. Without: every watched query on every GitHub.
+function refreshCounts(host, onlyQ) {
   countsChain = countsChain.then(async () => {
-    const settings = await getSettings();
-    if (!settings.token) return;
-    const me = await getMe(settings);
-    const { watchedQueries = {}, tabCounts = {} } = await chrome.storage.local.get(["watchedQueries", "tabCounts"]);
-    if (onlyQ) watchedQueries[onlyQ] = Date.now();
-    for (const q of Object.keys(watchedQueries)) {
-      if (Date.now() - watchedQueries[q] > WATCH_TTL) {
-        delete watchedQueries[q];
-        delete tabCounts[q];
-      }
+    for (const settings of await getSources()) {
+      if (!settings.token || (host && settings.host !== host)) continue;
+      await countFor(settings, onlyQ).catch((e) => console.warn("[companion] counts failed", settings.host, e));
     }
-    for (const q of onlyQ ? [onlyQ] : Object.keys(watchedQueries)) {
-      const query = q.replace(/@me\b/g, me);
-      try {
-        const r = await api(`/search/issues?q=${encodeURIComponent(query)}&per_page=1`, settings);
-        tabCounts[q] = { count: r.total_count, at: Date.now() };
-        console.log("[companion] count", JSON.stringify(query), "=", r.total_count);
-      } catch (e) {
-        console.warn("[companion] count failed", query, e);
-        let error = String(e.message || e);
-        if (error.startsWith("422")) error += " (GitHub refuses a search when the token can't see a repo or user in it: check the token has access to this repo and is SSO-authorized for the org)";
-        tabCounts[q] = { count: undefined, error, at: Date.now() };
-      }
-    }
-    await chrome.storage.local.set({ watchedQueries, tabCounts });
   }).catch((e) => console.warn("[companion] counts failed", e));
   return countsChain;
+}
+
+async function countFor(settings, onlyQ) {
+  const me = await getMe(settings);
+  const { watchedQueries = {}, tabCounts = {} } = await settings.store.get(["watchedQueries", "tabCounts"]);
+  if (onlyQ) watchedQueries[onlyQ] = Date.now();
+  for (const q of Object.keys(watchedQueries)) {
+    if (Date.now() - watchedQueries[q] > WATCH_TTL) {
+      delete watchedQueries[q];
+      delete tabCounts[q];
+    }
+  }
+  for (const q of onlyQ ? [onlyQ] : Object.keys(watchedQueries)) {
+    const query = q.replace(/@me\b/g, me);
+    try {
+      const r = await api(`/search/issues?q=${encodeURIComponent(query)}&per_page=1`, settings);
+      tabCounts[q] = { count: r.total_count, at: Date.now() };
+      console.log("[companion] count", JSON.stringify(query), "=", r.total_count);
+    } catch (e) {
+      console.warn("[companion] count failed", query, e);
+      let error = String(e.message || e);
+      if (error.startsWith("422")) error += " (GitHub refuses a search when the token can't see a repo or user in it: check the token has access to this repo and is SSO-authorized for the org)";
+      tabCounts[q] = { count: undefined, error, at: Date.now() };
+    }
+  }
+  await settings.store.set({ watchedQueries, tabCounts });
 }
 
 // ---- "Authored by me": my open PRs with a state each, plus PRs where my review was re-requested ----
@@ -464,13 +495,9 @@ function summarizeAuthored(pr, me) {
   };
 }
 
-let lastAuthored = 0;
-async function refreshAuthored(force) {
-  if (!force && Date.now() - lastAuthored < 30_000) return;
-  lastAuthored = Date.now();
-  const settings = await getSettings();
+async function refreshAuthored(settings) {
   if (!settings.token) {
-    await chrome.storage.local.set({ authored: { error: "no-token", items: [], at: Date.now() } });
+    await settings.store.set({ authored: { error: "no-token", items: [], at: Date.now() } });
     return;
   }
   try {
@@ -509,14 +536,15 @@ async function refreshAuthored(force) {
         requestedBy: ev?.actor?.login || null,
       });
     }
-    await chrome.storage.local.set({
+    await settings.store.set({
       authored: { me, items, total: data.a?.issueCount ?? items.length, error, at: Date.now() },
       reRequested: { me, items: reRequested, at: Date.now() },
+      everWorked: true,
     });
   } catch (e) {
     console.warn("[companion] authored refresh failed", e);
-    const prev = (await chrome.storage.local.get("authored")).authored;
-    await chrome.storage.local.set({ authored: { ...(prev || { items: [] }), error: String(e), at: Date.now() } });
+    const prev = (await settings.store.get("authored")).authored;
+    await settings.store.set({ authored: { ...(prev || { items: [] }), error: String(e), at: Date.now() } });
   }
 }
 
@@ -617,10 +645,11 @@ async function showNotification(n) {
   });
 }
 
-function notifyChanges() {
+// One GitHub's news. Each has its own record of what was notified, so a newly added one starts quietly.
+function notifyChanges(source) {
   notifyChain = notifyChain.then(async () => {
-    const settings = await getSettings();
-    const s = await chrome.storage.local.get(["authored", "reRequested", "reApprove", "myThreads", "threadSeen", "notifyState"]);
+    const { notify } = await getSettings();
+    const s = await source.store.get(["authored", "reRequested", "reApprove", "myThreads", "threadSeen", "notifyState"]);
     if (!s.authored?.me && !s.myThreads?.me) return; // nothing fetched yet (a failed refresh stores no "me")
     const seen = s.threadSeen || {};
     const state = s.notifyState || { init: false, sent: {} };
@@ -633,12 +662,12 @@ function notifyChanges() {
       if (state.sent[e.key]) continue;
       state.sent[e.key] = now; // one key, one notification, whichever type gets it first
       const known = !first && kinds.has(e.key.split(":")[0]);
-      if ((known || recent(e)) && settings.notify[e.type]) toShow.push(e);
+      if ((known || recent(e)) && notify[e.type]) toShow.push(e);
     }
     for (const k of Object.keys(state.sent)) if (now - state.sent[k] > NOTIFY_KEEP_MS) delete state.sent[k];
     state.init = true;
     state.kinds = NOTIFY_KINDS;
-    await chrome.storage.local.set({ notifyState: state });
+    await source.store.set({ notifyState: state });
 
     // One notification per PR: a review with three inline comments is one event for the user.
     const byPr = new Map();
@@ -651,8 +680,8 @@ function notifyChanges() {
       await showNotification({
         title: `${groups.length} PRs with updates`, // the browser already shows the extension's name
         message: [...new Set(groups.map((e) => e.title))].slice(0, 4).join("\n"),
-        context: "",
-        url: webBase(settings) + "/pulls",
+        context: source.multi ? source.host : "",
+        url: `${source.web}/pulls`,
       });
     } else {
       for (const e of groups) await showNotification(e);
@@ -666,88 +695,112 @@ chrome.notifications.onClicked.addListener(async (id) => {
   const { notifUrls = {} } = await chrome.storage.session.get("notifUrls");
   const url = notifUrls[id];
   chrome.notifications.clear(id);
-  // Only ever open a page on the GitHub host (the URL comes from stored data).
+  // Only ever open a page on one of the GitHubs (the URL comes from stored data).
   try {
-    const web = webBase(await getSettings());
-    if (url && new URL(url).origin === new URL(web).origin) chrome.tabs.create({ url });
+    if (url && (await getSources()).some((s) => new URL(url).origin === s.web)) chrome.tabs.create({ url });
   } catch {}
   delete notifUrls[id];
   await chrome.storage.session.set({ notifUrls });
 });
 
 // When I open a PR, its replies count as read.
-async function markSeen(key) {
-  const { threadSeen = {} } = await chrome.storage.local.get("threadSeen");
+async function markSeen(host, key) {
+  const store = GHHost.store(host);
+  const { threadSeen = {} } = await store.get("threadSeen");
   const cutoff = Date.now() - 60 * 864e5;
   for (const k of Object.keys(threadSeen)) if (threadSeen[k] < cutoff) delete threadSeen[k];
   threadSeen[key] = Date.now();
-  await chrome.storage.local.set({ threadSeen });
+  await store.set({ threadSeen });
 }
 
 // Where the data comes from: GitHub's own page data with the browser's sign-in (sees everything the browser sees),
-// else the API with the token. Page loads ask for a refresh too: at most one every 30 s unless forced.
+// else the API with the token. Every GitHub on its own, so one that is slow or signed out doesn't hold up the others.
+// Page loads ask for a refresh too: at most one every 30 s unless forced.
 let lastRefresh = 0;
 async function refresh(force) {
-  const settings = await getSettings();
-  if (!GHHost.parse(settings.apiBase)) return; // no GitHub picked yet (the options page asks on install)
   if (!force && Date.now() - lastRefresh < 30_000) return;
   lastRefresh = Date.now();
   if (force) refreshCounts();
+  const sources = await getSources();
+  const done = await Promise.allSettled(sources.map(refreshSource));
+  done.forEach((r, k) => r.status === "rejected" && console.warn("[companion] refresh failed", sources[k].host, r.reason));
+}
+
+async function refreshSource(settings) {
+  const { store } = settings;
   try {
     await refreshFromSession(settings);
-    return notifyChanges();
+    await store.set({ everWorked: true });
+    return notifyChanges(settings);
   } catch (e) {
-    console.warn("[companion] session data failed", e);
-    if (!settings.token) {
-      // Nothing else to fall back on: say why on every surface (the bar, the tabs) instead of showing nothing.
-      const error = e instanceof SignedOut ? `${e.message} (or add a token in the options)` : `couldn't read GitHub's page data: ${e.message}`;
-      const prev = await chrome.storage.local.get(["authored", "myThreads", "reApprove", "reReview"]);
-      const failed = Object.fromEntries(Object.entries(prev).map(([k, v]) => [k, { items: [], ...v, me: undefined, error, at: Date.now() }]));
-      for (const k of ["authored", "myThreads", "reApprove", "reReview"]) failed[k] ||= { items: [], error, at: Date.now() };
-      await chrome.storage.local.set(failed);
-      return;
-    }
+    console.warn("[companion] session data failed", settings.host, e);
+    if (!settings.token) return storeFailure(settings, e);
   }
   // The data notifications read: wait for it, then compare with what was already notified.
-  const feeds = Promise.allSettled([refreshDashboard(true), refreshAuthored(true), refreshReApprove()]).then(() => notifyChanges());
+  const feeds = Promise.allSettled([refreshDashboard(settings), refreshAuthored(settings), refreshReApprove(settings)]).then(() => notifyChanges(settings));
   try {
-    const result = await computeReReview();
-    console.log("[companion] re-review result", result);
-    await chrome.storage.local.set({ reReview: { ...result, at: Date.now() } });
+    const result = await computeReReview(settings);
+    console.log("[companion] re-review result", settings.host, result);
+    await store.set({ reReview: { ...result, at: Date.now() } });
   } catch (e) {
-    console.warn("[companion] refresh failed", e);
-    await chrome.storage.local.set({ reReview: { items: [], error: String(e), at: Date.now() } });
+    console.warn("[companion] refresh failed", settings.host, e);
+    await store.set({ reReview: { items: [], error: String(e), at: Date.now() } });
   }
   await feeds;
 }
 
-// The scripts for GitHub's pages run only on the GitHub picked in the options, so they're registered here rather
-// than in the manifest, and again whenever that choice changes.
+// Nothing else to fall back on: say why on every surface (the bar, the tabs) instead of showing nothing.
+async function storeFailure(settings, e) {
+  const signedOut = e instanceof SignedOut;
+  const error = signedOut ? `${e.message} (or add a token in the options)` : `couldn't read GitHub's page data: ${e.message}`;
+  const prev = await settings.store.get(["authored", "myThreads", "reApprove", "reReview", "everWorked"]);
+  // github.com is always in the list. Someone who works on another GitHub only isn't signed in there, and that is
+  // no problem to report: no red bar on github.com. (An expired single sign-on is one.)
+  const unused = signedOut && settings.multi && settings.host === GHHost.DEFAULT && !prev.everWorked && !/single sign-on/.test(e.message);
+  const failed = {};
+  for (const k of ["authored", "myThreads", "reApprove", "reReview"]) failed[k] = { items: [], ...prev[k], me: undefined, error, unused, at: Date.now() };
+  await settings.store.set(failed);
+}
+
+// The scripts for GitHub's pages run only on the GitHubs in the list, so they're registered here rather than in the
+// manifest, and again whenever the list changes. `again`: also when the list is the same (the scripts may not be).
 const PAGE_SCRIPTS = {
   id: "pages",
-  js: ["content/common.js", "content/brand.js", "content/assignee.js", "content/reviewers.js", "content/autoviewed.js", "content/statusbar.js", "content/prstate.js", "content/pulls.js"],
+  js: ["host.js", "content/common.js", "content/brand.js", "content/assignee.js", "content/reviewers.js", "content/autoviewed.js", "content/statusbar.js", "content/prstate.js", "content/pulls.js"],
   css: ["content/statusbar.css", "content/autoviewed.css", "content/pulls.css", "content/reviewers.css", "content/brand.css"],
   runAt: "document_idle",
 };
 let pageScriptsChain = Promise.resolve();
-function syncPageScripts() {
+function syncPageScripts(again) {
   pageScriptsChain = pageScriptsChain.then(async () => {
-    const host = GHHost.parse((await getSettings()).apiBase);
-    const matches = host ? [`${host.web}/*`] : null;
+    const matches = (await getSources()).map((s) => `${s.web}/*`);
     const [current] = await chrome.scripting.getRegisteredContentScripts({ ids: [PAGE_SCRIPTS.id] });
-    if (current && matches && JSON.stringify(current.matches) === JSON.stringify(matches)) return;
+    if (current && !again && JSON.stringify([...current.matches].sort()) === JSON.stringify([...matches].sort())) return;
     if (current) await chrome.scripting.unregisterContentScripts({ ids: [PAGE_SCRIPTS.id] });
-    if (matches) await chrome.scripting.registerContentScripts([{ ...PAGE_SCRIPTS, matches }]);
+    await chrome.scripting.registerContentScripts([{ ...PAGE_SCRIPTS, matches }]);
   }).catch((e) => console.warn("[companion] registering the page scripts failed", e));
   return pageScriptsChain;
 }
-chrome.storage.onChanged.addListener((c, area) => area === "local" && c.apiBase && syncPageScripts());
 
-chrome.runtime.onInstalled.addListener(async () => {
+// A GitHub taken off the list: forget what was read from it.
+async function forgetRemoved(before, after) {
+  const kept = new Set(GHHost.sources(after).map((s) => s.host));
+  const gone = GHHost.sources(before).filter((s) => !kept.has(s.host)).map((s) => `@${s.host}`);
+  if (!gone.length) return;
+  const all = await chrome.storage.local.get(null);
+  await chrome.storage.local.remove(Object.keys(all).filter((k) => gone.some((suffix) => k.endsWith(suffix))));
+}
+chrome.storage.onChanged.addListener((c, area) => {
+  if (area !== "local" || !c.sources) return;
+  syncPageScripts();
+  forgetRemoved(c.sources.oldValue, c.sources.newValue);
+});
+
+chrome.runtime.onInstalled.addListener(async ({ reason }) => {
   chrome.alarms.create("poll", { periodInMinutes: 1 });
-  await syncPageScripts();
-  if (GHHost.parse((await getSettings()).apiBase)) refresh(true);
-  else chrome.runtime.openOptionsPage(); // first install (or an update from before the host was a choice): pick a GitHub
+  await syncPageScripts(true);
+  if (reason === "install") chrome.runtime.openOptionsPage(); // github.com works already; this is where others are added
+  refresh(true);
 });
 chrome.runtime.onStartup.addListener(() => {
   chrome.alarms.create("poll", { periodInMinutes: 1 });
@@ -761,12 +814,14 @@ chrome.runtime.onMessage.addListener((msg, sender, send) => {
     refresh(msg.force).then(() => send(true));
     return true;
   }
-  if (msg.type === "watchCount") {
-    refreshCounts(msg.q).then(() => send(true));
+  // From a page script: about the GitHub that page is on.
+  const host = GHHost.parse(sender.url)?.host;
+  if (msg.type === "watchCount" && host) {
+    refreshCounts(host, msg.q).then(() => send(true));
     return true;
   }
-  if (msg.type === "prSeen") {
-    markSeen(msg.key).then(() => send(true));
+  if (msg.type === "prSeen" && host) {
+    markSeen(host, msg.key).then(() => send(true));
     return true;
   }
   if (msg.type === "testNotification") {

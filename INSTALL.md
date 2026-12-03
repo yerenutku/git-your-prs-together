@@ -12,8 +12,8 @@ A browser extension that tells you when it's your turn on a GitHub pull request.
 - **Firefox:** open the [Firefox Add-ons listing](https://addons.mozilla.org/en-US/firefox/addon/git-your-prs-together/) and click **Add to Firefox**.
 
 Then set it up:
-1. The options page opens by itself. Under **Your GitHub**, type `github.com` or your company's address (`yourcompany.ghe.com`) and click **Save**. If the browser asks to allow access to that site, allow it.
-2. **Open that GitHub and sign in.** A small tilted "Git Your PRs Together" sticker on GitHub's logo shows the extension is running.
+1. The options page opens by itself. github.com is already there. If you use a company GitHub, click **Add another GitHub**, type its address (`yourcompany.ghe.com`) and click **Save**. If the browser asks to allow access, allow it.
+2. **Open each GitHub and sign in.** A small tilted "Git Your PRs Together" sticker on GitHub's logo shows the extension is running.
 
 The first refresh can take up to a minute. After that, the "Authored by me", "My threads" and "Re-review" tabs on the Pull requests page show your PRs and their state.
 
@@ -38,8 +38,8 @@ For Firefox, run `npm run package`, then open `about:debugging` → **This Firef
 
 The options page also has a **Status** section. It shows whether the extension can read GitHub, when it last refreshed, and the last notifications it sent.
 
-## Switching to another GitHub
-Change **Your GitHub** on the options page and click **Save**. Your settings stay; the PR data and what you've read belong to the old GitHub and are cleared.
+## Adding or removing a GitHub
+Under **Your GitHubs** on the options page, click **Add another GitHub** (or **Remove** on one), then **Save**. github.com always stays. Each GitHub can have its own personal access token (optional). Removing one clears the PR data and what you've read there; the others and your settings stay.
 
 ## Uninstalling
 On the extensions page, click **Remove** on "Git Your PRs Together". This also deletes everything it stored in the browser.
@@ -47,7 +47,7 @@ On the extensions page, click **Remove** on "Git Your PRs Together". This also d
 ## Troubleshooting
 | What you see | What to do |
 |---|---|
-| Nothing happens on GitHub, no sticker | Open the options and check **Your GitHub** is the address you're browsing, then reload the tab. |
+| Nothing happens on GitHub, no sticker | Open the options and check the address you're browsing is under **Your GitHubs**, then reload the tab. |
 | A red bar: "single sign-on expired" | Open GitHub and sign in again through your organization's single sign-on. The extension picks it up within a minute. |
 | A red bar: "not signed in to GitHub in this browser" | Sign in to that GitHub in this browser. |
 | Firefox/Zen: "not signed in" although you are | You're signed in inside a container (a Zen space, a Firefox container). Keep a GitHub tab open in it: the extension reads GitHub through that tab. |

@@ -30,11 +30,12 @@
   // Files switched to manual, per PR: { "owner/repo#12": { "diff-<hash>": ms switched off } }
   const SKIP_KEEP_MS = 60 * 864e5;
   let skip = {};
-  chrome.storage.local.get("autoViewedSkip").then((s) => {
+  GHC.store.get("autoViewedSkip").then((s) => {
     skip = s.autoViewedSkip || {};
     renderFileSwitches();
   });
-  chrome.storage.onChanged.addListener((c) => {
+  chrome.storage.onChanged.addListener((all) => {
+    const c = GHC.store.changes(all);
     if (!c.autoViewedSkip) return;
     skip = c.autoViewedSkip.newValue || {};
     renderFileSwitches();
@@ -48,7 +49,7 @@
   async function setSkipped(fileId, off) {
     const key = prKey();
     if (!key) return;
-    const { autoViewedSkip = {} } = await chrome.storage.local.get("autoViewedSkip");
+    const { autoViewedSkip = {} } = await GHC.store.get("autoViewedSkip");
     const pr = { ...(autoViewedSkip[key] || {}) };
     if (off) pr[fileId] = Date.now();
     else delete pr[fileId];
@@ -61,7 +62,7 @@
     if (off) for (let i = queue.length - 1; i >= 0; i--) if (queue[i].id === fileId) queue.splice(i, 1);
     console.log("[companion] autoviewed:", fileId.slice(0, 12), off ? "switched to manual" : "back on auto");
     renderFileSwitches();
-    await chrome.storage.local.set({ autoViewedSkip });
+    await GHC.store.set({ autoViewedSkip });
   }
 
   const isChecked = (box) => (box.matches("input") ? box.checked : box.getAttribute("aria-pressed") === "true");

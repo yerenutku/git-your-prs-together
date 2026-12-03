@@ -26,9 +26,9 @@ The file-by-file comparison shown in Re-review uses an optional GitHub token.
 
 </details>
 
-It works on **github.com** and on **GitHub Enterprise Cloud** (`yourcompany.ghe.com`); you pick which one on the options page. Self-hosted GitHub Enterprise Server isn't supported yet. It runs in Chrome, Edge, Arc, Brave and Firefox.
+It works on **github.com** and on **GitHub Enterprise Cloud** (`yourcompany.ghe.com`), on [several at once](#several-githubs-at-once). Self-hosted GitHub Enterprise Server isn't supported yet. It runs in Chrome, Edge, Arc, Brave and Firefox.
 
-It works with your browser's GitHub sign-in. A personal access token is optional. Everything stays in your browser: the extension only talks to the GitHub you picked (see [PRIVACY.md](PRIVACY.md)).
+It works with your browser's GitHub sign-in. A personal access token is optional. Everything stays in your browser: the extension only talks to github.com and the GitHubs you add (see [PRIVACY.md](PRIVACY.md)).
 
 Not affiliated with or endorsed by GitHub.
 
@@ -37,9 +37,16 @@ Not affiliated with or endorsed by GitHub.
 ### The sticker
 A small, tilted "Git Your PRs Together" sticker sits on GitHub's logo in the header, so you can see at a glance that the extension is running. Hover over it for the version.
 
+### Several GitHubs at once
+- **github.com is always on.** Add your company's GitHub Enterprise Cloud addresses (`yourcompany.ghe.com`) on the options page, as many as you need.
+- **Each site shows its own pull requests:** counters, states, My threads and Re-review on github.com are about github.com, and on your company's address about that one. **Notifications come from all of them.**
+- **A token per GitHub**, each optional, and each only ever sent to its own GitHub.
+- Not signed in to github.com because you only use your company's GitHub? Then github.com is left alone: no error bar there. The options page says so.
+- Removing a GitHub forgets what was read from it.
+
 ### Where the data comes from
 - **Your browser's sign-in, no token needed.** Every minute the background worker reads the same JSON that GitHub's own pages load: PR lists (`/pulls?q=…`) and, per PR, `page_data/conversation_comments`, `threads`, `review_requests`, `merge_box` and `status_checks`. It sees every PR you can see in the browser.
-- **The token is a fallback.** If that page data can't be read, the extension uses the API with the token from the options. The token also enables "files changed since my approval".
+- **The token is a fallback.** If that page data can't be read, the extension uses the API with that GitHub's token from the options. The token also enables "files changed since my approval".
 - **Problems are shown, not hidden.** If you're signed out of GitHub, or your organization's single sign-on has expired, a red bar at the bottom of every GitHub page says so, instead of the extension quietly showing nothing.
 
 ### Desktop notifications
@@ -106,7 +113,7 @@ In "Files changed", a file is ticked as Viewed once you've read it: its first an
 - Switch it off completely in the options.
 
 ## Install
-Install it from your browser's add-on store, or load this folder unpacked. On first install the options page opens: type your GitHub (`github.com` or `yourcompany.ghe.com`), click **Save**, and sign in to that GitHub in the same browser.
+Install it from your browser's add-on store, or load this folder unpacked. github.com works right away when you're signed in to it. On first install the options page opens, where you can add your company's GitHub (`yourcompany.ghe.com`): click **Add another GitHub**, then **Save**, and sign in to it in the same browser.
 
 **[INSTALL.md](INSTALL.md)** has the full steps, setting up notifications on macOS, updating, uninstalling and troubleshooting.
 
@@ -117,7 +124,7 @@ The extension is plain JavaScript (Manifest V3); there's no build step, and this
 |---|---|
 | `npm run e2e:notify` | Plays a story against a fake GitHub (`e2e/fake-github.mjs`): comments, replies, ready to merge, re-review, opting out and in, the "your turn" marks, signed out and SSO expired. It runs twice: with the session data and with the token. |
 | `npm run e2e:reviewers` | The reviewer picker against a fake picker that behaves like GitHub's, including save-on-close. |
-| `npm run e2e:host` | Picking a GitHub: the welcome on install, refusing other sites, the page scripts following the chosen host, switching keeps settings. |
+| `npm run e2e:host` | Several GitHubs: the welcome on install, adding and removing one, refusing other sites, each showing only its own PRs, tokens going only to their own, and moving 0.8's one-GitHub storage over. |
 | `npm run e2e:check -- <paths>` | Loads the extension into a signed-in test browser, opens real GitHub pages and reports what it drew, plus a screenshot in `e2e/out/`. |
 | `npm run e2e:login` | Opens the test browser to sign in; quit it with Cmd+Q afterwards. |
 | `npm run package` | Builds the store uploads in `dist/`: `chrome-<version>.zip` (Chrome Web Store, Edge Add-ons), `firefox-<version>.zip` (addons.mozilla.org) and `firefox-<version>.xpi` (installing it locally). Runs before every `git push` too (`.githooks/pre-push`; once per clone: `git config core.hooksPath .githooks`). |
@@ -132,7 +139,7 @@ The signed-in scripts (`e2e:check`, `e2e:login`, `e2e:reload`) open github.com u
 | File | What it is |
 |---|---|
 | `manifest.json` | Extension manifest (the Chromium one; `scripts/package.mjs` derives Firefox's); bump `version` on every change |
-| `host.js` | Which GitHub: parses github.com / `*.ghe.com` into the web and API addresses |
+| `host.js` | The GitHubs: parses github.com / `*.ghe.com` into the web and API addresses, and keeps each one's data apart |
 | `background.js` | Service worker: refreshes the data, notifications, the token API path |
 | `session-source.js` | Reads GitHub's page data with the browser's sign-in |
 | `content/prstate.js` | The state of one of your PRs (shared by the worker and the pages) |

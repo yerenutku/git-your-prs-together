@@ -42,8 +42,9 @@ try {
     const s = await chrome.storage.local.get(null);
     return {
       version: chrome.runtime.getManifest().version,
-      tokenSet: !!s.token, // never the token itself
-      storageKeys: Object.keys(s).filter((k) => k !== "token").sort(),
+      // Never the tokens themselves.
+      sources: GHHost.sources(s.sources).map((x) => ({ host: x.host, tokenSet: !!x.token })),
+      storageKeys: Object.keys(s).filter((k) => k !== "sources").sort(),
     };
   });
 

@@ -9,6 +9,7 @@
   const dismissed = () => JSON.parse(sessionStorage.getItem(dismissedKey) || "[]");
 
   function render(state) {
+    if (state?.unused) state = null; // not signed in to a GitHub that isn't used: nothing to report
     const items = (state?.items || []).filter((i) => !dismissed().includes(i.key));
     bar.hidden = items.length === 0 && !state?.error;
     bar.classList.toggle("ghc-error", !!state?.error);
@@ -33,7 +34,7 @@
       x.title = "Dismiss until next push";
       x.onclick = () => {
         sessionStorage.setItem(dismissedKey, JSON.stringify([...dismissed(), i.key]));
-        chrome.storage.local.get("reReview").then((s) => render(s.reReview));
+        GHC.store.get("reReview").then((s) => render(s.reReview));
       };
       const chip = document.createElement("span");
       chip.className = "ghc-chip";
@@ -42,11 +43,14 @@
     }
   }
 
-  chrome.storage.onChanged.addListener((c) => c.reReview && render(c.reReview.newValue));
+  chrome.storage.onChanged.addListener((all) => {
+    const c = GHC.store.changes(all);
+    if (c.reReview) render(c.reReview.newValue);
+  });
   // Fresh data on every page load. While the bar shows an error (signed out, SSO expired), skip the 30 s throttle:
   // this page load may be the one right after signing in.
-  chrome.storage.local.get("reReview").then((s) => {
+  GHC.store.get("reReview").then((s) => {
     render(s.reReview);
-    chrome.runtime.sendMessage({ type: "refresh", force: !!s.reReview?.error });
+    chrome.runtime.sendMessage({ type: "refresh", force: !!s.reReview?.error && !s.reReview.unused });
   });
 })();
