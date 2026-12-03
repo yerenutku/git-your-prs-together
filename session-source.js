@@ -242,9 +242,14 @@ async function refreshFromSession(settings) {
     webList(`is:pr archived:false reviewed-by:@me updated:>=${since} sort:updated-desc`, settings),
   ]);
 
-  // My open PRs.
+  // My open PRs. GitHub's search lags behind a merge by minutes: it still lists a PR as open that its own merge box
+  // (always fetched fresh) says is merged or closed. Those are left out, and kept in `closed` so the pages can take
+  // them off GitHub's (just as late) tab counts too.
+  const closed = [];
   const authoredItems = await settle(mine, async (x) => {
     const d = await prParts(x, ["convo", "threads", "merge", "checks"], settings);
+    const state = d.merge?.pullRequest?.state;
+    if (state && state !== "OPEN") return void closed.push(keyOf(x));
     return { ...summarizeAuthored(webAuthoredNode(x, d), me), session: true };
   });
 
@@ -282,7 +287,7 @@ async function refreshFromSession(settings) {
   const at = Date.now();
   const byRepoNum = (a, b) => a.repo.localeCompare(b.repo) || a.number - b.number;
   await chrome.storage.local.set({
-    authored: { me, items: authoredItems, total: mine.length, source: "session", at },
+    authored: { me, items: authoredItems, total: mine.length - closed.length, closed, source: "session", at },
     reRequested: { me, items: reRequested, source: "session", at },
     reApprove: { me, items: reApprove.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)), source: "session", at },
     myThreads: { me, items: threadItems, source: "session", at },

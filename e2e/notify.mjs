@@ -183,8 +183,11 @@ try {
   await reread.close();
 
   await step(
-    "5. My PR becomes ready to merge",
-    () => Object.assign(mine(11), { checks: "SUCCESS", mergeState: "CLEAN", reviewDecision: "APPROVED" }),
+    "5. I answer the comments and my PR becomes ready to merge",
+    () => {
+      mine(11).comments.push({ author: ME, at: ago(0.4) }); // a PR with unanswered comments is never ready
+      Object.assign(mine(11), { checks: "SUCCESS", mergeState: "CLEAN", reviewDecision: "APPROVED" });
+    },
     (n) => check(5, "\"Your PR is ready to merge\" (checks passed folded into it)", one(n, "ready to merge", { context: "acme/app#11" }), n)
   );
 
@@ -220,7 +223,7 @@ try {
 
   for (const [id, label, change] of [
     ["nAttention", "a comment on my PR", () => mine(11).comments.push({ author: "alice", at: ago(0.05) })],
-    ["nReady", "a PR becoming ready (\"checks passed\" still comes, it's part of \"needs attention\")", () => world.mine.push({ repo: "acme/app", number: 12, title: "Fix typo", headSha: "bbb1", checks: "SUCCESS", mergeState: "CLEAN", reviewDecision: "APPROVED", comments: [], threads: [], reviews: [] })],
+    ["nReady", "a PR becoming ready (\"checks passed\" still comes, it's part of \"needs attention\")", () => world.mine.push({ repo: "acme/app", number: 12, title: "Fix typo", headSha: "bbb1", checks: "SUCCESS", mergeState: "CLEAN", reviewDecision: "APPROVED", comments: [], threads: [], reviews: [{ id: "121", state: "APPROVED", author: "alice", at: ago(0.05), body: "LGTM" }] })],
     ["nReReview", "a re-review request", () => world.reRequested.push({ repo: "acme/web", number: 32, title: "Refactor cart", author: "carol", requestedAt: ago(0.05) })],
   ]) {
     await setOption(id, false);
@@ -244,7 +247,9 @@ try {
         authoredCount: t(".ghc-au-count"),
         authoredHot: !!document.querySelector(".ghc-au-count.ghc-au-hot"),
         chip11: t("a[href$='/pull/11'] ~ .ghc-au-chip, li:has(a[href$='/pull/11']) .ghc-au-chip"),
+        tip11: document.querySelector("li:has(a[href$='/pull/11']) .ghc-au-chip")?.title || null,
         sideRow11: t(".ghc-au-row[href*='/pull/11'] .ghc-au-state, .ghc-au-row[href*='app/pull/11'] .ghc-au-state"),
+        merge11: !!document.querySelector("main li:has(a[href$='/pull/11']) .ghc-merge-btn"),
         threadsCount: (() => {
           const c = document.querySelector("[data-ghc-threads='threads'] .ghc-threads-count");
           return c && !c.hidden ? c.textContent : null;
@@ -259,21 +264,14 @@ try {
   };
   let m = await marks();
   await page.screenshot({ path: shot("1-unread") });
-  check(10, "my PR #11 shows its unread comments in the list (it's also ready: \"Ready to merge · N new\")", /\d+ new/.test(m.chip11 || ""), m);
+  check(10, "my PR #11 shows its unread comments in the list, and no Merge button while a comment is unanswered (GitHub says it's ready)", /^\d+ new comments?$/.test(m.chip11 || "") && !m.merge11, m);
   check(10, "the Authored count is red (something waits for me)", m.authoredHot, m);
   check(10, "\"My threads\" shows 1 PR with new replies", m.threadsCount === "1", m);
   check(10, "\"My threads\" counts the open PRs I take part in (2: bob's and Randy's, not the merged one)", m.threadsOpen === "2", m);
   check(10, "\"Re-review\" shows 1 PR to approve again", m.reReviewCount === "1", m);
-  const sticker = await page.evaluate(() => {
-    const t = document.querySelector("header a .gypt-sticker");
-    return t && { text: t.textContent, tilt: getComputedStyle(t).transform !== "none", clicksThrough: getComputedStyle(t).pointerEvents === "none" };
-  });
-  check(10, "the tilted \"Git Your PRs Together\" sticker sits on GitHub's logo, and the logo stays clickable", sticker?.text === "Git Your PRs Together" && sticker.tilt && sticker.clicksThrough, sticker);
-
   // The "new comments" marks pulse a few times, then stay still, also after a reload.
   const anims = () =>
     page.evaluate(() =>
-      // (#11 is also ready to merge: its chip is green "Ready to merge · N new", which never blinks)
       [".ghc-au-count.ghc-au-hot", ".ghc-au-row-hot", ".ghc-au-row-hot .ghc-au-chip"].map((q) => {
         const e = document.querySelector(q);
         return e ? `${q}:${getComputedStyle(e).animationName}` : `${q}:missing`;
@@ -288,6 +286,67 @@ try {
   await page.waitForTimeout(1500);
   const a2 = await anims();
   check(10, "…and stay still on the next page load", a2.every((x) => !/ghc-au-(badge|row|blink)$/.test(x)), a2);
+
+  // The poop and fan in the header.
+  const drawing = () =>
+    page.evaluate(() => {
+      const t = document.querySelector("header .gypt-sticker");
+      const logo = document.querySelector("header svg.octicon-mark-github").getBoundingClientRect();
+      const r = t?.getBoundingClientRect();
+      return t && {
+        text: t.textContent,
+        offCentre: Math.abs(r.y + r.height / 2 - (logo.y + logo.height / 2)),
+        tallerThanLogo: r.height - logo.height,
+        inPage: r.top >= 0,
+        besideLogo: r.left >= logo.right,
+        outsideLink: !t.closest("a"),
+        stillCopy: getComputedStyle(t.parentElement, "::after").content,
+        pill: getComputedStyle(t.querySelector(".gypt-name")).visibility,
+        logoOnTop: !!document.elementFromPoint(logo.x + logo.width / 2, logo.y + logo.height / 2)?.closest("a"),
+      };
+    });
+  const idle = await drawing();
+  check(10, "the poop and fan sit beside GitHub's logo, outside its link (no GitHub tooltip on them), drawn once, the name pill hidden", idle?.inPage && idle.besideLogo && idle.outsideLink && idle.stillCopy === "none" && idle.logoOnTop && idle.pill === "hidden", idle);
+  check(10, "they are the logo's size and level with it", idle?.offCentre <= 1.5 && idle.tallerThanLogo <= 2, idle);
+  await page.reload();
+  const flight = await page.waitForSelector(".gypt-flight", { state: "attached", timeout: 4000 }).then(
+    (f) => f.evaluate((e) => ({ onTop: e.matches(":popover-open"), seconds: parseFloat(getComputedStyle(e).animationDuration), times: getComputedStyle(e).animationIterationCount, from: e.style.getPropertyValue("--gypt-from"), left: e.style.left })),
+    () => null
+  );
+  // GitHub redraws its header right after loading: the flight must carry on
+  await page.evaluate(() => document.querySelector("header").replaceWith(document.querySelector("header").cloneNode(true)));
+  const stillFlying = await page.locator("body > .gypt-flight").count();
+  // how fast the fan turns right now, in degrees a second
+  const fanSpeed = () =>
+    page.evaluate(async () => {
+      const read = () => Number(document.querySelector("header .gypt-blades").style.transform.match(/-?[\d.]+/)?.[0] || 0);
+      const a = read();
+      const t = performance.now();
+      await new Promise((ok) => setTimeout(ok, 150));
+      return Math.round((((read() - a + 360) % 360) / (performance.now() - t)) * 1000);
+    });
+  const fanFlying = await fanSpeed();
+  const landed = await page.waitForFunction(() => !document.querySelector(".gypt-flight") && !document.documentElement.matches(".gypt-flying"), null, { timeout: 6000 }).then(() => true, () => false);
+  await page.waitForTimeout(1200);
+  const fanSlowing = await fanSpeed();
+  await page.waitForTimeout(2200);
+  const fanStopped = await fanSpeed();
+  check(10, "the fan spins as the poop comes in, then slows down to a stop", fanFlying > 0 && fanSlowing > 50 && fanSlowing < 650 && fanStopped === 0, { fanFlying, fanSlowing, fanStopped });
+  check(10, "on a page load the poop flies in once from the screen's left edge, in front of everything, also when the header is redrawn meanwhile", flight?.onTop && flight.seconds === 1.4 && flight.times === "1" && flight.from === `-${flight.left}` && stillFlying === 1 && landed && !(await page.locator(".gypt-flight").count()), { flight, stillFlying, landed });
+  await page.hover("header .gypt-sticker");
+  const hoverStart = await fanSpeed();
+  await page.waitForTimeout(1500);
+  const hoverFull = await fanSpeed();
+  const hovered = await drawing();
+  await page.screenshot({ path: shot("1b-name-pill") });
+  check(10, "hovering them shows the \"Git Your PRs Together\" pill", hovered.pill === "visible" && hovered.text === "Git Your PRs Together", hovered);
+  await page.mouse.move(700, 500);
+  await page.waitForTimeout(500);
+  const left = await fanSpeed();
+  await page.waitForTimeout(2200);
+  const rest = await fanSpeed();
+  check(10, "on hover the fan winds up from slow to fast, and slows to a stop when the mouse leaves", hoverStart < 450 && hoverFull > 600 && left > 0 && left < hoverFull && rest === 0, { hoverStart, hoverFull, left, rest });
+
 
   await page.click("[data-ghc-threads='threads'] a, [data-ghc-threads='threads']");
   await page.waitForSelector("#ghc-threads-panel .ghc-tp-row");
@@ -307,12 +366,18 @@ try {
   // Opening a PR = I've looked: its marks go away.
   await page.goto(`${WEB}/acme/app/pull/11`);
   await page.goto(`${WEB}/acme/api/pull/21`);
+  await page.goto(`${WEB}/acme/app/pull/12`); // and alice's "LGTM" on #12: an approval needs no answer, so #12 is ready
   await page.waitForTimeout(500);
   await page.goto(`${WEB}/pulls/authored`);
   m = await marks();
   await page.screenshot({ path: shot("3-after-opening") });
-  check(10, "after opening #11, nothing on it is new any more", m.chip11 && !/new/.test(m.chip11) && !m.authoredHot, m);
+  check(10, "after opening #11, nothing on it is new any more, but erin's comment is unanswered: \"In progress\", no Merge button", m.chip11 === "In progress" && /\d+ comments? to answer/.test(m.tip11 || "") && !m.merge11 && !m.authoredHot, m);
   check(10, "after opening #21, My threads has nothing new", m.threadsCount === null, m);
+  mine(11).comments.push({ author: ME, at: ago(0.01) }); // I answer erin
+  await poll();
+  await page.reload();
+  m = await marks();
+  check(10, "once I've answered, #11 is ready again: its Merge button, no label", !m.chip11 && m.merge11, m);
 
   // ---- Firefox containers: GitHub signed in only inside a container (Zen space), the background's requests aren't ----
   if (mode === "session") {
@@ -350,6 +415,146 @@ try {
     await sw.evaluate(() => (self.__testTabRelay = false));
     await poll();
   }
+
+  // ---- merging a ready PR from the dashboard (GitHub's page data: the session run only) ----
+  if (mode === "session") {
+    console.log("\n10d. A Merge button on my PRs that are ready to merge");
+    world.mine.push(
+      { repo: "acme/app", number: 13, title: "Half-done refactor", headSha: "ccc1", checks: "PENDING", mergeState: "BLOCKED", comments: [], threads: [], reviews: [] },
+      { repo: "acme/queue", number: 14, title: "Queued repo change", headSha: "ddd1", checks: "SUCCESS", mergeState: "CLEAN", reviewDecision: "APPROVED", mergeQueue: true, comments: [], threads: [], reviews: [] }
+    );
+    world.merges = [];
+    await poll();
+    await page.goto(`${WEB}/pulls/authored`);
+    await page.waitForSelector("main li:has(a[href$='/pull/12']) .ghc-merge-btn", { timeout: 5000 }).catch(() => {});
+    const btns = await page.evaluate(() => ({
+      list: [...document.querySelectorAll("main li .ghc-merge-btn")].map((b) => b.closest("li").querySelector("a").getAttribute("href").split("/pull/")[1]).sort(),
+      side: [...document.querySelectorAll(".ghc-au-li-ready .ghc-merge-btn")].map((b) => b.dataset.key).sort(),
+    }));
+    check("10d", "the ready PRs (#11, #12, #14) have a Merge button in GitHub's list, the one in progress (#13) has none", JSON.stringify(btns.list) === JSON.stringify(["11", "12", "14"]), btns);
+    check("10d", "…and in the sidebar list", btns.side.length === 3 && btns.side.every((k) => /#(11|12|14)$/.test(k)), btns);
+    const looks = await page.evaluate(() => {
+      const row = (n) => document.querySelector(`main li:has(a[href$='/pull/${n}'])`);
+      const side = (n) => document.querySelector(`.ghc-au-li-ready:has(a[href$='/pull/${n}'])`);
+      const bg = (e) => e && getComputedStyle(e).backgroundColor;
+      return {
+        listChips: [12, 14].map((n) => row(n)?.querySelector(".ghc-au-chip")?.textContent || null),
+        listGreen: [12, 14].map((n) => !!row(n)?.classList.contains("ghc-au-row-ready")),
+        sideChips: [12, 14].map((n) => side(n)?.querySelector(".ghc-au-state")?.textContent || null),
+        sideBg: bg(side(12)),
+        button: bg(row(12)?.querySelector(".ghc-merge-btn")),
+      };
+    });
+    check("10d", "a ready PR shows only the Merge button, no \"Ready to merge\" label (list and sidebar)", looks.listChips.every((c) => !c) && looks.sideChips.every((c) => !c), looks);
+    check("10d", "…its row is green (list and sidebar), and the button is solid green", looks.listGreen.every(Boolean) && looks.sideBg === "rgb(218, 251, 225)" && looks.button === "rgb(31, 136, 61)", looks);
+    await page.screenshot({ path: shot("4b-merge-buttons") });
+
+    const pop = "#ghc-merge-pop";
+    const openMerge = async (n) => {
+      await page.click(`main li:has(a[href$='/pull/${n}']) .ghc-merge-btn`);
+      await page.waitForSelector(pop);
+      await page.waitForFunction(() => {
+        const p = document.querySelector("#ghc-merge-pop");
+        return p && (p.querySelector(".ghc-merge-confirm:not(:disabled)") || p.querySelector(".ghc-merge-error"));
+      }, null, { timeout: 5000 }).catch(() => {});
+      return page.evaluate(() => {
+        const p = document.querySelector("#ghc-merge-pop");
+        return p && {
+          methods: [...p.querySelectorAll("select option")].map((o) => o.value),
+          method: p.querySelector("select")?.value,
+          title: p.querySelector(".ghc-merge-title")?.value,
+          confirm: p.querySelector(".ghc-merge-confirm")?.textContent,
+          into: p.querySelector(".ghc-merge-into")?.textContent,
+          error: p.querySelector(".ghc-merge-error")?.textContent || null,
+        };
+      });
+    };
+    let box = await openMerge(12);
+    await page.screenshot({ path: shot("5-merge-confirm") });
+    check("10d", "clicking Merge asks first: GitHub's methods for the repo, its default (squash) chosen, GitHub's commit title", box?.method === "SQUASH" && JSON.stringify(box.methods) === '["SQUASH","MERGE"]' && box.title === "Fix typo (#12)" && box.confirm === "Confirm squash and merge" && /into main/.test(box.into), box);
+    check("10d", "…without opening the PR, and nothing is merged yet", page.url().endsWith("/pulls/authored") && world.merges.length === 0, { url: page.url(), merges: world.merges });
+    await page.click(`${pop} .ghc-merge-cancel`);
+    check("10d", "Cancel closes it, nothing merged", !(await page.$(pop)) && world.merges.length === 0, world.merges);
+
+    box = await openMerge(12);
+    await page.selectOption(`${pop} select`, "MERGE");
+    await page.waitForFunction(() => /^Merge pull request/.test(document.querySelector("#ghc-merge-pop .ghc-merge-title")?.value || ""), null, { timeout: 5000 }).catch(() => {});
+    box = await page.evaluate(() => ({ title: document.querySelector("#ghc-merge-pop .ghc-merge-title").value, confirm: document.querySelector("#ghc-merge-pop .ghc-merge-confirm").textContent }));
+    check("10d", "choosing \"Create a merge commit\" shows GitHub's merge-commit title", box.title === "Merge pull request #12 from acme/feature-12" && box.confirm === "Confirm merge", box);
+    await page.click(`${pop} .ghc-merge-confirm`);
+    await page.waitForSelector(`${pop} .ghc-merge-done`, { timeout: 5000 }).catch(() => {});
+    const sent = world.merges[0];
+    check(
+      "10d",
+      "Confirm merges it the way GitHub's merge box does (JSON, page nonce, method, title, message, author email)",
+      world.merges.length === 1 && sent.pr === "acme/app#12" && /application\/json/.test(sent.contentType || "") && sent.body.mergeMethod === "MERGE" && sent.body.commitTitle === "Merge pull request #12 from acme/feature-12" && sent.body.commitMessage === "Fix typo" && sent.body.authorEmail === "me@acme.test" && sent.body.bypassBranchProtections === false,
+      world.merges
+    );
+    await page.waitForFunction(() => !document.querySelector("main li:has(a[href$='/pull/12']) .ghc-merge-btn"), null, { timeout: 8000 }).catch(() => {});
+    let st = await sw.evaluate(() => chrome.storage.local.get("authored"));
+    check("10d", "the extension refreshes: #12 is gone from my open PRs, though GitHub's search still lists it as open", !st.authored.items.some((i) => i.number === 12), st.authored.items.map((i) => i.number));
+    await page.keyboard.press("Escape");
+
+    console.log("\n10e. Safety: nothing is merged when something changed after the box opened");
+    box = await openMerge(11);
+    check("10e", "the method I used last in this repo (merge commit) is chosen", box?.method === "MERGE", box);
+    mine(11).headSha = "aaa2"; // someone pushes while the box is open
+    await page.click(`${pop} .ghc-merge-confirm`);
+    await page.waitForSelector(`${pop} .ghc-merge-error`, { timeout: 5000 }).catch(() => {});
+    let err = await page.locator(`${pop} .ghc-merge-error`).innerText().catch(() => "");
+    check("10e", "new commits pushed meanwhile: not merged, it says so", /New commits/.test(err) && world.merges.length === 1, { err, merges: world.merges.length });
+    await page.keyboard.press("Escape");
+
+    mine(11).mergeError = "Repository rule violations found";
+    box = await openMerge(11);
+    await page.click(`${pop} .ghc-merge-confirm`);
+    await page.waitForSelector(`${pop} .ghc-merge-error`, { timeout: 5000 }).catch(() => {});
+    err = await page.locator(`${pop} .ghc-merge-error`).innerText().catch(() => "");
+    await page.screenshot({ path: shot("6-merge-refused") });
+    check("10e", "GitHub refuses: its reason is shown and the PR stays open", /Repository rule violations/.test(err) && world.mine.some((p) => p.number === 11), err);
+    delete mine(11).mergeError;
+    await page.keyboard.press("Escape");
+
+    box = await openMerge(14);
+    check("10e", "a repo that merges through a merge queue: says so, no Confirm button", /merge queue/.test(box?.error || "") && !box.confirm, box);
+    await page.keyboard.press("Escape");
+    check("10e", "nothing else was merged", world.merges.filter((m) => m.pr !== "acme/app#11").length === 1, world.merges);
+    world.mine = world.mine.filter((p) => p.number !== 13 && p.number !== 14);
+    await poll();
+  }
+
+  // ---- GitHub's search lags behind a merge by minutes (seen on a real PR): only the PR's own data says it's merged ----
+  console.log("\n10f. A PR merged on GitHub while GitHub's search still lists it as open");
+  world.mine.push({ repo: "acme/app", number: 15, title: "Merged on GitHub", headSha: "eee1", checks: "SUCCESS", mergeState: "CLEAN", reviewDecision: "APPROVED", comments: [], threads: [], reviews: [] });
+  await poll();
+  let au = (await sw.evaluate(() => chrome.storage.local.get("authored"))).authored;
+  check("10f", "while open, #15 is one of my open PRs", au.items.some((i) => i.number === 15), au.items.map((i) => i.number));
+  Object.assign(mine(15), { state: "MERGED", lagging: true });
+  await poll();
+  au = (await sw.evaluate(() => chrome.storage.local.get("authored"))).authored;
+  check(
+    "10f",
+    "merged, but GitHub's search still lists it: it leaves my open PRs, and isn't counted",
+    !au.items.some((i) => i.number === 15) && au.closed?.includes("acme/app#15") && au.total === au.items.length,
+    { items: au.items.map((i) => i.number), closed: au.closed, total: au.total }
+  );
+  await page.goto(`${WEB}/pulls/authored`);
+  await page.waitForTimeout(1500);
+  const lag = await page.evaluate(() => ({
+    listed: !!document.querySelector("main li a[href$='/pull/15']"),
+    button: !!document.querySelector("main li:has(a[href$='/pull/15']) .ghc-merge-btn, main li:has(a[href$='/pull/15']) .ghc-au-chip"),
+    side: !!document.querySelector(".ghc-au-side a[href$='/pull/15']"),
+    count: document.querySelector(".ghc-au-count")?.textContent.trim() || null,
+  }));
+  await page.screenshot({ path: shot("6b-merged-search-lags") });
+  check(
+    "10f",
+    "on the page: GitHub's own (late) list still shows #15, but without a Merge button or state, it's not in the sidebar, and the count leaves it out",
+    lag.listed && !lag.button && !lag.side && lag.count === String(au.items.length),
+    { ...lag, open: au.items.length }
+  );
+  world.mine = world.mine.filter((p) => p.number !== 15);
+  await poll();
 
   // ---- when the data can't be read, say so (instead of quietly showing nothing) ----
   if (mode === "session") {

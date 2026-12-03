@@ -9,13 +9,16 @@ function parseRepos(text) {
   return out;
 }
 
+const DEFAULT_API = "https://api.github.com"; // nothing picked: github.com (background.js DEFAULTS)
+
 async function load() {
   const s = await chrome.storage.local.get(["apiBase", "token", "repoContributors", "autoViewed", "notify"]);
   const av = { enabled: true, ...(s.autoViewed || {}) };
   const n = { reReview: true, attention: true, threads: true, ready: true, ...(s.notify || {}) };
-  const host = GHHost.parse(s.apiBase);
-  $("host").value = host?.host || "";
-  $("welcome").hidden = !!host;
+  const host = GHHost.parse(s.apiBase || DEFAULT_API);
+  $("host").value = host.host;
+  // The welcome only when the browser doesn't let the extension read that GitHub yet (Save asks for it).
+  $("welcome").hidden = await chrome.permissions.contains({ origins: host.origins }).catch(() => false);
   $("token").value = s.token || "";
   $("repos").value = Object.entries(s.repoContributors || {}).map(([r, l]) => `${r}: ${l.join(", ")}`).join("\n");
   $("avEnabled").checked = av.enabled;
@@ -37,7 +40,7 @@ $("save").onclick = async () => {
   // the request needs this click, and an await before it would lose that.
   const allowed = await chrome.permissions.request({ origins: host.origins }).catch(() => false);
   if (!allowed) $("hostError").textContent = `The browser doesn't let the extension read ${host.host}: allow it in the extension's site access settings.`;
-  const before = GHHost.parse((await chrome.storage.local.get("apiBase")).apiBase);
+  const before = GHHost.parse((await chrome.storage.local.get("apiBase")).apiBase || DEFAULT_API);
   if (before && before.host !== host.host) {
     const all = await chrome.storage.local.get(null);
     await chrome.storage.local.remove(Object.keys(all).filter((k) => !SETTINGS_KEYS.includes(k)));

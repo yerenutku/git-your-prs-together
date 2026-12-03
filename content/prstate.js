@@ -14,13 +14,19 @@
   // Comments / reviews from others that I haven't answered and that arrived after I last opened the PR.
   const freshActivity = (item, seenAt) => (item.activity || []).filter((a) => !a.answered && Date.parse(a.at) > (seenAt || 0));
 
-  // "Ready to merge" is GitHub's own verdict (the merge box's "All requirements are met"), not ours.
-  // Without the merge verdict (token can't see the PR), use what GitHub's list row shows: "Approved" and checks passed.
-  const isReady = (item) =>
+  // Comments and reviews from others I haven't answered (replied after, or resolved the thread), read or not.
+  // An approval's text ("LGTM") needs no answer.
+  const openComments = (item) => (item.activity || []).filter((a) => !a.answered && !(a.kind === "review" && a.state === "APPROVED"));
+
+  // GitHub's own merge verdict (the merge box's "All requirements are met").
+  // Without it (token can't see the PR), use what GitHub's list row shows: "Approved" and checks passed.
+  const mergeable = (item) =>
     !item.isDraft &&
     (item.mergeState
       ? item.mergeState === "CLEAN" || item.mergeState === "HAS_HOOKS"
       : !!item.session && item.approved && !item.changesRequested && (!item.checks || item.checks === "SUCCESS"));
+  // "Ready to merge" (and its Merge button): GitHub says it can be merged and every comment is answered or resolved.
+  const isReady = (item) => mergeable(item) && !item.unanswered && !openComments(item).length;
   // GitHub's reason when it isn't ready, worded for the "In progress" tooltip.
   const MERGE_STATE_WHY = {
     BEHIND: "branch is behind the base branch",
@@ -38,17 +44,23 @@
     const who = () => [...new Set(fresh.map((a) => a.author))].join(", ");
     const out = (state, reason) => ({ state, label: STATES[state].label, order: STATES[state].order, reason, fresh });
 
-    // GitHub says it can be merged: that wins. New comments still get a notification and are named here.
-    if (isReady(item)) {
-      const extra = fresh.length ? ` (${fresh.length} new comment${fresh.length === 1 ? "" : "s"} from ${who()})` : "";
-      const why = item.mergeState
-        ? "GitHub: all requirements are met"
-        : `Approved, checks passed${item.checksText ? ` (${item.checksText})` : ""}`;
-      return out("ready", `${why}${extra}`);
-    }
+    // Anything new comes first: no Merge button until I've read it.
     if (fresh.length) {
       return out("attention", `${fresh.length} new comment${fresh.length === 1 ? "" : "s"} from ${who()}`);
     }
+    if (isReady(item)) {
+      const why = item.mergeState
+        ? "GitHub: all requirements are met"
+        : `Approved, checks passed${item.checksText ? ` (${item.checksText})` : ""}`;
+      return out("ready", why);
+    }
+    const talk = openComments(item).filter((a) => a.kind !== "thread").length;
+    const toAnswer = [
+      ...(item.unanswered ? [`${item.unanswered} open thread${item.unanswered === 1 ? "" : "s"} to answer`] : []),
+      ...(talk ? [`${talk} comment${talk === 1 ? "" : "s"} to answer`] : []),
+    ];
+    // GitHub would merge it, but someone is still waiting for my answer.
+    if (mergeable(item)) return out("progress", `${toAnswer.join(", ") || "comments to answer"} (GitHub: all requirements are met)`);
     const reviewed = (item.activity || []).length > 0 || item.reviewCount > 0;
     // GitHub says an approval is still required, or (session data, which has no review requests) there is none yet.
     const needsApproval = item.reviewDecision === "REVIEW_REQUIRED" || (!!item.session && !item.approved);
@@ -69,7 +81,7 @@
     if (checksBad) why.push("checks failing");
     else if (item.checks && !checksOk) why.push("checks running");
     if (conflict) why.push("merge conflicts");
-    if (item.unanswered) why.push(`${item.unanswered} open thread${item.unanswered === 1 ? "" : "s"} to answer`);
+    why.push(...toAnswer);
     if (item.changesRequested) why.push("changes requested");
     if (item.mergeState === "BEHIND") why.push(MERGE_STATE_WHY.BEHIND);
     if (!why.length && MERGE_STATE_WHY[item.mergeState]) why.push(MERGE_STATE_WHY[item.mergeState]);
@@ -77,5 +89,5 @@
     return out("progress", why.join(", ") || "Under way");
   }
 
-  self.GHCState = { STATES, authoredState, freshActivity, isReady };
+  self.GHCState = { STATES, authoredState, freshActivity, openComments, isReady };
 })();

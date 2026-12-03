@@ -7,6 +7,7 @@
 ![Before and after: the GitHub pull request sidebar gains PR status labels, review counts, My threads, and Re-review](docs/images/pr-dashboard-before-after.webp)
 
 - **Triage your PRs.** Spot new comments, see who’s up next, and count the reviews waiting for you.
+- **Merge from the list.** PRs that are ready, with every comment answered, get a Merge button.
 - **Pick up where you left off.** Jump to unread replies in **My threads** and find PRs that need another look in **Re-review**.
 - **Get the alerts you want.** Choose desktop notifications for replies, re-review requests, and PRs ready to merge.
 
@@ -26,7 +27,7 @@ The file-by-file comparison shown in Re-review uses an optional GitHub token.
 
 </details>
 
-It works on **github.com** and on **GitHub Enterprise Cloud** (`yourcompany.ghe.com`); you pick which one on the options page. Self-hosted GitHub Enterprise Server isn't supported yet. It runs in Chrome, Edge, Arc, Brave and Firefox.
+It works on **github.com** and on **GitHub Enterprise Cloud** (`yourcompany.ghe.com`); github.com works out of the box, a GitHub Enterprise Cloud address goes in the options. Self-hosted GitHub Enterprise Server isn't supported yet. It runs in Chrome, Edge, Arc, Brave and Firefox.
 
 It works with your browser's GitHub sign-in. A personal access token is optional. Everything stays in your browser: the extension only talks to the GitHub you picked (see [PRIVACY.md](PRIVACY.md)).
 
@@ -34,8 +35,8 @@ Not affiliated with or endorsed by GitHub.
 
 ## Features
 
-### The sticker
-A small, tilted "Git Your PRs Together" sticker sits on GitHub's logo in the header, so you can see at a glance that the extension is running. Hover over it for the version.
+### The poop and the fan
+When a page loads, a little poop flies in from the left to a fan beside GitHub's logo in the header, which winds up as it arrives and then slows to a stop, so you can see at a glance that the extension is running. Hover over it to spin the fan again and see the "Git Your PRs Together" pill with the version.
 
 ### Where the data comes from
 - **Your browser's sign-in, no token needed.** Every minute the background worker reads the same JSON that GitHub's own pages load: PR lists (`/pulls?q=…`) and, per PR, `page_data/conversation_comments`, `threads`, `review_requests`, `merge_box` and `status_checks`. It sees every PR you can see in the browser.
@@ -48,7 +49,7 @@ Each kind can be switched on or off in the options:
 | Option | You get a notification when… |
 |---|---|
 | **A re-review is needed** | someone asks you to review a PR again ("carol asks for your re-review"), or your approval was dismissed, usually by a new push ("Your approval was dismissed") |
-| **One of my PRs is ready to merge** | GitHub says all merge requirements are met (or, failing that: approved and checks passed). Once per commit. |
+| **One of my PRs is ready to merge** | GitHub says all merge requirements are met (or, failing that: approved and checks passed) and every comment is answered or resolved. Once per commit. |
 | **One of my PRs needs attention** | someone comments on or reviews your PR ("alice commented on your PR", "bob approved your PR"), or the checks on the latest commit pass |
 | **New message in a thread I'm following** | someone replies after your last comment on a PR you commented on or reviewed ("randy replied to you") |
 
@@ -63,10 +64,12 @@ Each kind can be switched on or off in the options:
 - **Count badge** on the "Authored by me" tab: red while a PR has comments you haven't read, green when one is ready to merge and nothing waits for you.
 - **Sidebar list** under the tab: each open PR with its state:
   - **Needs your attention** ("N new comments"): comments or reviews you haven't seen or answered.
-  - **Ready to merge**: GitHub's own merge verdict. It also shows unread comments ("Ready to merge · 3 new").
-  - **In progress**, with the reason: draft, checks failing or running, merge conflicts, open threads to answer, changes requested, branch behind.
+  - **Ready to merge**: GitHub's own merge verdict, and every comment answered (you replied after it) or its thread resolved. An approval's text ("LGTM") needs no answer. No label: the row is green and has a green Merge button.
+  - **In progress**, with the reason: draft, checks failing or running, merge conflicts, comments or open threads to answer (also when GitHub would merge it), changes requested, branch behind.
   - **Their turn**: waiting on reviewers.
-- **State chips** on your PRs in GitHub's own lists (Authored by me, Inbox, repo PR lists). A PR with unread comments is highlighted in red.
+  - A PR you merge or close leaves the list (and the count) on the next refresh, also while GitHub's own lists still show it as open for a few minutes.
+- **State chips** on your PRs in GitHub's own lists (Authored by me, Inbox, repo PR lists). A PR with unread comments is highlighted in red, one that's ready to merge in green (with its Merge button instead of a label).
+- **Merge button** next to every PR that is ready to merge (never while a comment is unread or unanswered), in the sidebar list and in GitHub's lists. It asks first, in a small box: the merge methods the repo allows (its default chosen, or the one you used last in that repo) and GitHub's commit title, which you can edit. Confirm merges it the way GitHub's own merge button does, with your browser's sign-in. Right before merging it checks again: if new commits came in, or GitHub says it isn't ready any more, nothing is merged and it says why. Repos that merge through a merge queue get a link to the PR instead.
 - The red marks pulse 3 times when a comment is new, then stay still (also on later page loads) until a newer comment arrives.
 - Opening a PR marks its comments as read.
 
@@ -115,12 +118,14 @@ The extension is plain JavaScript (Manifest V3); there's no build step, and this
 
 | Command | What it does |
 |---|---|
-| `npm run e2e:notify` | Plays a story against a fake GitHub (`e2e/fake-github.mjs`): comments, replies, ready to merge, re-review, opting out and in, the "your turn" marks, signed out and SSO expired. It runs twice: with the session data and with the token. |
+| `npm run e2e:notify` | Plays a story against a fake GitHub (`e2e/fake-github.mjs`): comments, replies, ready to merge, merging from the dashboard, re-review, opting out and in, the "your turn" marks, signed out and SSO expired. It runs twice: with the session data and with the token. |
 | `npm run e2e:reviewers` | The reviewer picker against a fake picker that behaves like GitHub's, including save-on-close. |
-| `npm run e2e:host` | Picking a GitHub: the welcome on install, refusing other sites, the page scripts following the chosen host, switching keeps settings. |
+| `npm run e2e:host` | Picking a GitHub: github.com by default on install (no options page), refusing other sites, the page scripts following the chosen host, switching keeps settings. |
 | `npm run e2e:check -- <paths>` | Loads the extension into a signed-in test browser, opens real GitHub pages and reports what it drew, plus a screenshot in `e2e/out/`. |
+| `npm run stage` | Screenshots for docs and stores: the real github.com in a window, the extension showing made-up PRs in every state (`e2e/stage-world.mjs`). Enter in the terminal saves a 2x screenshot to `e2e/out/stage/`. `--auto` shoots without a window, `--panel` opens My threads, `--theme dark`. It runs in its own profile (`~/.git-your-prs-together-e2e/stage-profile`, sign in to github.com there once); the extension code is unchanged, only its background's GitHub requests go to the fake. |
 | `npm run e2e:login` | Opens the test browser to sign in; quit it with Cmd+Q afterwards. |
 | `npm run package` | Builds the store uploads in `dist/`: `chrome-<version>.zip` (Chrome Web Store, Edge Add-ons), `firefox-<version>.zip` (addons.mozilla.org) and `firefox-<version>.xpi` (installing it locally). Runs before every `git push` too (`.githooks/pre-push`; once per clone: `git config core.hooksPath .githooks`). |
+| `npm run deploy:local` | Rebuilds `dist/` and opens the new `.xpi` in Zen (click **Add**). A copy loaded unpacked from this folder (Chromium) reloads itself within a minute when the version changes. |
 | `npm run zen` | Runs the Firefox build in Zen with its own profile and reloads it when `dist/firefox` changes (INSTALL.md). |
 
 To release, push a `v<version>` tag that matches `version` in `manifest.json`; pushing to `main` only runs the tests. See [RELEASING.md](RELEASING.md).
@@ -137,15 +142,17 @@ The signed-in scripts (`e2e:check`, `e2e:login`, `e2e:reload`) open github.com u
 | `session-source.js` | Reads GitHub's page data with the browser's sign-in |
 | `content/prstate.js` | The state of one of your PRs (shared by the worker and the pages) |
 | `content/pulls.js` / `.css` | PR dashboard: counters, Authored states, My threads, Re-review |
+| `content/merge.js` | The Merge button and its confirm box (styles in `pulls.css`) |
 | `content/statusbar.js` / `.css` | The bar at the bottom (re-review, errors) |
 | `content/reviewers.js` / `.css` | Contributor-first reviewer picker |
 | `content/assignee.js` | Assignee picker filter |
 | `content/autoviewed.js` / `.css` | Auto-mark files as Viewed |
-| `content/brand.js` / `.css` | The "Git Your PRs Together" sticker on GitHub's logo |
+| `content/brand.js` / `.css` | The poop, fan and name pill next to GitHub's logo |
 | `options.html` / `options.js` | Options and status page |
 | `e2e/` | Playwright tests and the fake GitHub |
 | `scripts/package.mjs` | Builds the per-browser store zips |
 | `scripts/zen.mjs` | `npm run zen` |
+| `scripts/deploy-local.mjs` | `npm run deploy:local` |
 | `.githooks/pre-push` | Rebuilds `dist/` before every push |
 | `scripts/publish-edge.mjs` | Submits a zip to Edge Add-ons (used by the release workflow) |
 | `.github/workflows/release.yml` | Tests pushes to `main` and pull requests; a `v<version>` tag releases and submits to the stores |

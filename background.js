@@ -5,7 +5,7 @@
 if (typeof importScripts === "function") importScripts("host.js", "content/prstate.js", "session-source.js");
 
 const DEFAULTS = {
-  apiBase: "", // set on the options page (GHHost): nothing runs until then
+  apiBase: "https://api.github.com", // github.com unless the options page picked a GitHub Enterprise Cloud (GHHost)
   token: "",
   repoContributors: {}, // { "owner/repo": ["login", ...] } manual override
   autoViewed: { enabled: true },
@@ -18,6 +18,7 @@ async function getSettings() {
   return {
     ...DEFAULTS,
     ...s,
+    apiBase: s.apiBase || DEFAULTS.apiBase,
     autoViewed: { ...DEFAULTS.autoViewed, ...(s.autoViewed || {}) },
     notify: { ...DEFAULTS.notify, ...(s.notify || {}) },
   };
@@ -361,7 +362,7 @@ query($a: String!, $rr: String!) {
     issueCount
     nodes {
       ... on PullRequest {
-        number title url isDraft updatedAt headRefOid mergeable mergeStateStatus reviewDecision
+        number title url state isDraft updatedAt headRefOid mergeable mergeStateStatus reviewDecision
         repository { nameWithOwner }
         commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
         reviewRequests(first: 1) { totalCount }
@@ -429,7 +430,7 @@ function summarizeAuthored(pr, me) {
     if (!r?.author || mine(r) || r.state === "PENDING" || !r.submittedAt) continue;
     reviews.push({ id: r.id, state: r.state, at: r.submittedAt, url: r.url, author: r.author.login });
     if (r.bodyText?.trim() || r.state === "CHANGES_REQUESTED") {
-      activity.push({ kind: "review", at: r.submittedAt, url: r.url, author: r.author.login, answered: myLastAny > r.submittedAt });
+      activity.push({ kind: "review", state: r.state, at: r.submittedAt, url: r.url, author: r.author.login, answered: myLastAny > r.submittedAt });
     }
   }
 
@@ -484,9 +485,13 @@ async function refreshAuthored(force) {
       },
       settings
     );
-    const items = (data.a?.nodes || []).filter((pr) => pr?.repository).map((pr) => summarizeAuthored(pr, me));
+    // The search lags behind a merge by minutes: a PR it still lists as open can be merged or closed already.
+    const nodes = (data.a?.nodes || []).filter((pr) => pr?.repository);
+    const isClosed = (pr) => pr.state && pr.state !== "OPEN";
+    const closed = nodes.filter(isClosed).map((pr) => `${pr.repository.nameWithOwner}#${pr.number}`);
+    const items = nodes.filter((pr) => !isClosed(pr)).map((pr) => summarizeAuthored(pr, me));
     // A field the token can't read makes GitHub null the whole PR: say so instead of quietly showing fewer PRs.
-    const hidden = (data.a?.issueCount ?? items.length) - items.length;
+    const hidden = (data.a?.issueCount ?? nodes.length) - nodes.length;
     const error =
       !data.a || hidden > 0
         ? `GitHub returned ${data.a ? `${hidden} of your open PRs` : "no PRs"} without data` +
@@ -510,7 +515,7 @@ async function refreshAuthored(force) {
       });
     }
     await chrome.storage.local.set({
-      authored: { me, items, total: data.a?.issueCount ?? items.length, error, at: Date.now() },
+      authored: { me, items, total: (data.a?.issueCount ?? nodes.length) - closed.length, closed, error, at: Date.now() },
       reRequested: { me, items: reRequested, at: Date.now() },
     });
   } catch (e) {
@@ -725,7 +730,7 @@ async function refresh(force) {
 // than in the manifest, and again whenever that choice changes.
 const PAGE_SCRIPTS = {
   id: "pages",
-  js: ["content/common.js", "content/brand.js", "content/assignee.js", "content/reviewers.js", "content/autoviewed.js", "content/statusbar.js", "content/prstate.js", "content/pulls.js"],
+  js: ["content/common.js", "content/brand.js", "content/assignee.js", "content/reviewers.js", "content/autoviewed.js", "content/statusbar.js", "content/prstate.js", "content/merge.js", "content/pulls.js"],
   css: ["content/statusbar.css", "content/autoviewed.css", "content/pulls.css", "content/reviewers.css", "content/brand.css"],
   runAt: "document_idle",
 };
@@ -746,14 +751,31 @@ chrome.storage.onChanged.addListener((c, area) => area === "local" && c.apiBase 
 chrome.runtime.onInstalled.addListener(async () => {
   chrome.alarms.create("poll", { periodInMinutes: 1 });
   await syncPageScripts();
-  if (GHHost.parse((await getSettings()).apiBase)) refresh(true);
-  else chrome.runtime.openOptionsPage(); // first install (or an update from before the host was a choice): pick a GitHub
+  refresh(true);
+  // Runs on github.com straight away. Only when the browser doesn't let it read that GitHub (Firefox can ask first)
+  // does the options page open, so one click on Save grants it.
+  const host = GHHost.parse((await getSettings()).apiBase);
+  if (!(await chrome.permissions.contains({ origins: host.origins }).catch(() => false))) chrome.runtime.openOptionsPage();
 });
 chrome.runtime.onStartup.addListener(() => {
   chrome.alarms.create("poll", { periodInMinutes: 1 });
   syncPageScripts(); // Firefox may not keep registered scripts across restarts
 });
-chrome.alarms.onAlarm.addListener((a) => a.name === "poll" && refresh(true));
+chrome.alarms.onAlarm.addListener((a) => {
+  if (a.name !== "poll") return;
+  refresh(true);
+  reloadIfNewOnDisk();
+});
+
+// Loaded unpacked from a folder (development): when the folder holds a new version (every change bumps it), reload,
+// so the browser runs the code on disk without a click on the extensions page (npm run deploy:local).
+async function reloadIfNewOnDisk() {
+  try {
+    if ((await chrome.management?.getSelf?.())?.installType !== "development") return;
+    const disk = await (await fetch(chrome.runtime.getURL("manifest.json"), { cache: "no-store" })).json();
+    if (disk.version && disk.version !== chrome.runtime.getManifest().version) chrome.runtime.reload();
+  } catch {}
+}
 
 chrome.runtime.onMessage.addListener((msg, sender, send) => {
   if (sender.id !== chrome.runtime.id) return; // only this extension's own pages and content scripts

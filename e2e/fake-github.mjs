@@ -16,7 +16,13 @@
 //   pageData: true,      // false = GitHub's page JSON is unavailable (e.g. GitHub changed it): the token must take over
 //   picker: { company: [logins], requested: [ids] },     // PR pages get a reviewers picker that behaves like GitHub's
 //   contributors: { "owner/repo": [{ login, commits }] }, // /<repo>/graphs/contributors-data (first call: 202, computing)
+//   merges: [],          // what <pr>/page_data/merge was sent: { pr, body, nonce, contentType }; the PR is then MERGED
 // }
+// A merged PR stays in `mine` with state "MERGED" and lagging: true: like GitHub's, the search (and so the PR lists, their
+// counts, the token's search) keeps listing it as open for a while; only the PR's own data says it's merged.
+// Set lagging to false to let the search catch up.
+// A PR in `mine` can also have: mergeMethods (allowed, default first; default ["SQUASH", "MERGE"]), mergeQueue (only a
+// merge queue may merge it), mergeError (GitHub refuses the merge with this message).
 // The API is what the token path reads; the pages' JSON (/pulls?q=, <pr>/page_data/...) is what the session path reads.
 // Times are ISO strings. A comment's url is derived from its place, so it stays the same across steps.
 
@@ -40,6 +46,9 @@ const threadNodes = (p) =>
     return { isResolved: !!t.resolved, isOutdated: false, path: t.path || "src/app.ts", comments: { nodes: cs }, head: { nodes: cs.slice(0, 1) }, tail: { nodes: cs.slice(-20) } };
   });
 
+// My PRs as GitHub's search lists them under "is:open author:@me" (a merged one too while the search lags).
+const listedMine = (w) => (w.mine || []).filter((p) => (p.state || "OPEN") === "OPEN" || p.lagging);
+
 function authoredNode(p) {
   const reviews = (p.reviews || []).map((r) => ({
     id: r.id,
@@ -53,6 +62,7 @@ function authoredNode(p) {
     number: p.number,
     title: p.title,
     url: prUrl(p),
+    state: p.state || "OPEN",
     isDraft: !!p.isDraft,
     updatedAt: p.updatedAt || new Date().toISOString(),
     headRefOid: p.headSha || "head1",
@@ -105,7 +115,7 @@ function graphql(world, { query }) {
     };
   }
   if (query.includes("a: search")) {
-    const a = (world.mine || []).map(authoredNode);
+    const a = listedMine(world).map(authoredNode);
     return {
       a: { issueCount: a.length, nodes: a },
       rr: {
@@ -182,7 +192,7 @@ const listItem = (w, p) => ({
 // Search behind /pulls?q=… : only the queries the extension makes.
 function search(w, q) {
   const open = (p) => (p.state || "OPEN") === "OPEN";
-  if (/author:@me/.test(q) && !/-author:@me/.test(q)) return w.mine || [];
+  if (/author:@me/.test(q) && !/-author:@me/.test(q)) return listedMine(w);
   if (/user-review-requested:@me/.test(q)) return w.reRequested || [];
   if (/reviewed-by:@me/.test(q)) return [...(w.reRequested || []), ...(w.dismissed || [])].filter((p) => !/is:open/.test(q) || open(p));
   // unsearchable: GitHub's commenter: search misses it (as it did for a real PR), only opening it in the browser finds it.
@@ -224,8 +234,24 @@ function prPart(w, p, part) {
     };
   }
   if (part === "merge_box") {
+    const allowed = p.mergeMethods || ["SQUASH", "MERGE"];
+    const method = (m, ok) => ({ name: m, isDefault: m === allowed[0], allowableStatus: ok && allowed.includes(m) ? "ALLOWED" : "BLOCKED" });
+    const action = (name, ok) => ({ name, allowableStatus: ok ? "ALLOWED" : "BLOCKED", mergeMethods: ["MERGE", "SQUASH", "REBASE"].map((m) => method(m, ok)) });
+    const ready = p.mergeState === "CLEAN" || p.mergeState === "HAS_HOOKS";
+    const m = p.__mergeMethod || "SQUASH";
     return {
+      mergeRequirements: {
+        state: ready ? "MERGEABLE" : "UNMERGEABLE",
+        commitMessageHeadline: m === "REBASE" ? null : m === "MERGE" ? `Merge pull request #${p.number} from ${p.repo.split("/")[0]}/feature-${p.number}` : `${p.title} (#${p.number})`,
+        commitMessageBody: m === "REBASE" ? null : m === "MERGE" ? p.title : `* ${p.title}`,
+        defaultCommitAuthorEmail: `${me}@acme.test`,
+        possibleCommitAuthorEmails: [`${me}@acme.test`],
+      },
       pullRequest: {
+        state: p.state || "OPEN",
+        baseRefName: "main",
+        numberOfCommits: 2,
+        viewerMergeActions: [action("MERGE_QUEUE", !!p.mergeQueue), action("DIRECT_MERGE", ready && !p.mergeQueue)],
         headRefOid: p.headSha || "head1",
         isDraft: !!p.isDraft,
         mergeStateStatus: p.mergeState || "BLOCKED",
@@ -255,7 +281,8 @@ function web(world, req, u) {
   const part = path.match(/^\/([^/]+\/[^/]+)\/pull\/(\d+)\/page_data\/(\w+)$/);
   if (part) {
     const p = allPrs(world).find((x) => x.repo === part[1] && x.number === Number(part[2]));
-    const data = p && prPart(world, p, part[3]);
+    if (part[3] === "merge") return merge(world, req, p);
+    const data = p && prPart(world, { ...p, __mergeMethod: u.searchParams.get("merge_method") }, part[3]);
     return data ? { json: data } : { status: 404, json: {} };
   }
   if (wantsJson && /^\/pulls(\/|$)/.test(path)) {
@@ -274,7 +301,7 @@ function web(world, req, u) {
   const pr = path.match(/^\/([^/]+\/[^/]+)\/pull\/(\d+)/);
   if (pr) return { html: page(world, `PR ${pr[1]}#${pr[2]}`, `<h1>Fake PR ${esc(pr[1])}#${pr[2]}</h1>${world.picker ? picker(world.picker) : ""}`) };
   if (/^\/pulls(\/|$)/.test(path)) {
-    const rows = (world.ssoExpired ? [] : world.mine || [])
+    const rows = (world.ssoExpired ? [] : listedMine(world))
       .map((p) => `<li class="js-issue-row"><a data-testid="listitem-title-link" href="/${p.repo}/pull/${p.number}">${esc(p.title)}</a><span class="trailingBadgesContainer"></span></li>`)
       .join("");
     const sso = world.ssoExpired ? "<p>Single sign-on to see results in the Acme organization</p>" : "";
@@ -282,6 +309,28 @@ function web(world, req, u) {
   }
   return { html: page(world, "Fake GitHub", "<p>fake</p>") };
 }
+
+// POST <pr>/page_data/merge, like GitHub's merge box sends it: JSON, with the page's fetch nonce. Only my own open PRs.
+function merge(world, req, p) {
+  const h = req.headers || {};
+  if (req.method !== "POST") return { status: 404, json: {} };
+  if (!p || !(world.mine || []).some((x) => x.repo === p.repo && x.number === p.number)) return { status: 404, json: { error: "Not found" } };
+  if (h["x-fetch-nonce"] !== FETCH_NONCE) return { status: 422, json: { error: "Invalid fetch nonce" } };
+  let body;
+  try {
+    body = JSON.parse(req.body || "");
+  } catch {
+    return { status: 400, json: { error: "Not JSON" } };
+  }
+  world.merges = world.merges || [];
+  world.merges.push({ pr: `${p.repo}#${p.number}`, body, nonce: h["x-fetch-nonce"], contentType: h["content-type"] });
+  if (p.mergeError) return { status: 422, json: { error: p.mergeError, metadata: { ruleErrors: [] } } };
+  if ((p.state || "OPEN") !== "OPEN" || !(p.mergeState === "CLEAN" || p.mergeState === "HAS_HOOKS")) return { status: 422, json: { error: "Pull request is not mergeable" } };
+  const merged = world.mine.find((x) => x.repo === p.repo && x.number === p.number);
+  Object.assign(merged, { state: "MERGED", lagging: true }); // GitHub's search keeps listing it as open for a while
+  return { json: {} };
+}
+export const FETCH_NONCE = "v2:fake-nonce";
 
 // GitHub's reviewers picker as it behaves on GitHub (Primer SelectPanel): empty search = requested
 // reviewers + the first 10 users alphabetically; typing searches the whole company (after a delay, max 70);
@@ -352,9 +401,9 @@ function page(world, title, main) {
   ]
     .map(([h, l]) => `<li><a href="${h}"><span>${l}</span></a></li>`)
     .join("");
-  return `<!doctype html><html><head><meta charset="utf-8"><meta name="user-login" content="${esc(world.me)}"><title>${esc(title)}</title>
+  return `<!doctype html><html><head><meta charset="utf-8"><meta name="user-login" content="${esc(world.me)}"><meta name="fetch-nonce" content="${FETCH_NONCE}"><title>${esc(title)}</title>
 <style>body{font:14px system-ui;margin:0;display:flex}aside{width:260px;padding:16px;border-right:1px solid #ddd}aside ul{list-style:none;padding:0;margin:0}aside li a{display:block;padding:6px 8px;color:#222;text-decoration:none}main{padding:16px;flex:1}.list li{padding:10px;border-bottom:1px solid #eee}</style>
-</head><body><header style="position:fixed;top:0;left:0;right:0;height:48px;display:flex;align-items:center;padding:0 16px;background:#f6f8fa;border-bottom:1px solid #ddd;z-index:1"><a href="/" aria-label="Homepage" style="display:inline-flex;width:32px;height:32px;align-items:center;justify-content:center"><svg class="octicon octicon-mark-github" width="32" height="32" viewBox="0 0 16 16"><circle cx="8" cy="8" r="8"/></svg></a></header><aside style="margin-top:49px"><nav><ul>${nav}</ul></nav></aside><main style="margin-top:49px">${main}</main></body></html>`;
+</head><body><header class="GlobalNav" style="position:fixed;top:0;left:0;right:0;height:48px;display:flex;align-items:center;padding:0 16px;background:#f6f8fa;border-bottom:1px solid #ddd;z-index:1"><div style="display:flex;align-items:center"><a href="/" aria-label="Homepage" style="display:inline-flex;width:32px;height:32px;align-items:center;justify-content:center"><svg class="octicon octicon-mark-github" width="32" height="32" viewBox="0 0 16 16"><circle cx="8" cy="8" r="8"/></svg></a></div></header><aside style="margin-top:49px"><nav><ul>${nav}</ul></nav></aside><main style="margin-top:49px">${main}</main></body></html>`;
 }
 
 // A local HTTP server the extension's service worker is pointed at (its fetch is redirected here), with CORS open.

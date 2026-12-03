@@ -1,5 +1,5 @@
-// Picking a GitHub: the options page opens on install and asks; nothing runs until then; the page scripts run only on
-// the GitHub picked; switching to another one keeps the settings and clears the old GitHub's data. Against the fake
+// Picking a GitHub: github.com by default (no options page on install); the page scripts run only on the GitHub
+// picked; switching to another one keeps the settings and clears the old GitHub's data. Against the fake
 // GitHub (e2e/fake-github.mjs), served for both acme.ghe.com and github.com.
 //
 //   npm run e2e:host
@@ -63,18 +63,20 @@ try {
     return on;
   };
 
-  console.log("\nFirst install");
+  console.log("\nFirst install: github.com, nothing to set up");
   const optionsUrl = `chrome-extension://${extId}/options.html`;
-  let opts = null;
-  for (let i = 0; i < 50 && !opts; i++) (opts = ctx.pages().find((p) => p.url() === optionsUrl)) || (await new Promise((r) => setTimeout(r, 200)));
-  check("the options page opens by itself", !!opts, ctx.pages().map((p) => p.url()));
-  const page = opts || (await ctx.newPage());
-  if (!opts) await page.goto(optionsUrl);
-  await page.waitForLoadState();
-  check("it says welcome and asks which GitHub", await page.isVisible("#welcome"), null);
-  check("no page scripts are registered yet", (await registered()).length === 0, await registered());
-  check("nothing runs on a GitHub page yet", !(await sticker(`${ACME}/pulls`)), null);
-  await page.screenshot({ path: path.join(OUT, "host-1-welcome.png") });
+  await new Promise((r) => setTimeout(r, 1500));
+  check("the options page doesn't open (the browser already allows github.com)", !ctx.pages().some((p) => p.url() === optionsUrl), ctx.pages().map((p) => p.url()));
+  check("nothing is stored as the host: github.com is the default", !(await stored()).apiBase, (await stored()).apiBase);
+  for (let i = 0; i < 25 && !(await registered()).length; i++) await new Promise((r) => setTimeout(r, 200));
+  check("the page scripts are registered for github.com", JSON.stringify(await registered()) === JSON.stringify([`${DOTCOM}/*`]), await registered());
+  check("runs on github.com", await sticker(`${DOTCOM}/pulls`), null);
+  check("not on acme.ghe.com", !(await sticker(`${ACME}/pulls`)), null);
+  const page = await ctx.newPage();
+  await page.goto(optionsUrl);
+  await page.waitForFunction(() => document.getElementById("host").value !== "");
+  check("the options page shows github.com, without a welcome", (await page.inputValue("#host")) === "github.com" && !(await page.isVisible("#welcome")), await page.inputValue("#host"));
+  await page.screenshot({ path: path.join(OUT, "host-1-default.png") });
 
   console.log("\nA wrong address");
   await page.fill("#host", "gitlab.com");

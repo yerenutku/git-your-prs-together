@@ -9,8 +9,10 @@
     "e2e:notify": "node e2e/notify.mjs",
     "e2e:reviewers": "node e2e/reviewers.mjs",
     "e2e:host": "node e2e/host.mjs",
+    "stage": "node e2e/stage.mjs",
     "package": "node scripts/package.mjs",
-    "zen": "node scripts/zen.mjs"
+    "zen": "node scripts/zen.mjs",
+    "deploy:local": "node scripts/deploy-local.mjs"
   },
   "devDependencies": {
     "playwright": "1.52.0"

@@ -309,3 +309,86 @@ a.ghc-side-more { display: inline-block; text-decoration: none !important; }
 .ghc-au-count.ghc-au-warn { background: #fff8c5; color: #7d4e00; box-shadow: inset 0 0 0 1px #d4a72c; }
 /* At least one PR ready to merge and nothing needs me: green. */
 .ghc-au-count.ghc-au-allready { background: var(--bgColor-success-emphasis, #1f883d); color: #fff; }
+
+/* ---------- "Merge" on my PRs that are ready to merge, and its confirm box (content/merge.js) ---------- */
+.ghc-merge-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: 8px;
+  padding: 0 10px;
+  border: 1px solid var(--button-primary-borderColor-rest, rgba(31, 35, 40, 0.15));
+  border-radius: 6px;
+  background: var(--button-primary-bgColor-rest, #1f883d);
+  color: var(--button-primary-fgColor-rest, #fff);
+  font: 600 12px/22px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  box-shadow: 0 1px 0 rgba(31, 35, 40, 0.1);
+  vertical-align: middle;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.ghc-merge-btn svg { width: 14px; height: 14px; fill: currentColor; flex: none; }
+.ghc-merge-btn:hover { background: var(--button-primary-bgColor-hover, #1c8139); }
+.ghc-merge-btn:active { background: var(--button-primary-bgColor-active, #197935); }
+.ghc-merge-btn:focus-visible { outline: 2px solid var(--focus-outlineColor, #0969da); outline-offset: 1px; }
+.ghc-merge-btn.ghc-merge-merged { background: var(--bgColor-done-emphasis, #8250df); cursor: default; }
+
+/* A PR that's ready to merge: green, the way one with new comments is red */
+.ghc-au-row-ready {
+  background: var(--bgColor-success-muted, #dafbe1) !important;
+  box-shadow: inset 4px 0 0 var(--bgColor-success-emphasis, #1f883d);
+}
+/* In the sidebar list: the whole item (link and button) is green, the button on the number's line, at the right */
+.ghc-au-li-ready { position: relative; margin: 2px 0; border-radius: 6px; background: var(--bgColor-success-muted, #dafbe1); box-shadow: inset 3px 0 0 var(--bgColor-success-emphasis, #1f883d); }
+.ghc-au-li-ready > .ghc-side-row .ghc-side-meta { min-height: 22px; padding-right: 78px; }
+.ghc-au-li-ready > .ghc-merge-btn { position: absolute; right: 6px; bottom: 4px; margin: 0; }
+
+#ghc-merge-pop {
+  position: absolute;
+  z-index: 2147483646;
+  box-sizing: border-box;
+  border: 1px solid var(--borderColor-default, #d0d7de);
+  border-radius: 12px;
+  background: var(--bgColor-default, #fff);
+  color: var(--fgColor-default, #1f2328);
+  font: 13px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.22);
+}
+.ghc-merge-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--borderColor-muted, #d8dee4);
+}
+.ghc-merge-repo, .ghc-merge-into { color: var(--fgColor-muted, #656d76); font-size: 12px; }
+.ghc-merge-body { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; }
+.ghc-merge-body p { margin: 0; }
+.ghc-merge-method, .ghc-merge-title {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 4px 8px;
+  border: 1px solid var(--borderColor-default, #d0d7de);
+  border-radius: 6px;
+  background: var(--bgColor-default, #fff);
+  color: inherit;
+  font: inherit;
+}
+.ghc-merge-label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; font-weight: 600; }
+.ghc-merge-label[hidden] { display: none; }
+.ghc-merge-status:empty { display: none; }
+.ghc-merge-error { color: var(--fgColor-danger, #d1242f); }
+.ghc-merge-done { color: var(--fgColor-success, #1a7f37); font-weight: 600; }
+.ghc-merge-actions { display: flex; gap: 8px; }
+.ghc-merge-confirm, .ghc-merge-cancel {
+  padding: 4px 12px;
+  border: 1px solid var(--borderColor-default, #d0d7de);
+  border-radius: 6px;
+  font: 600 13px/20px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  cursor: pointer;
+}
+.ghc-merge-confirm { border-color: var(--button-primary-borderColor-rest, rgba(31, 35, 40, 0.15)); background: var(--button-primary-bgColor-rest, #1f883d); color: var(--button-primary-fgColor-rest, #fff); }
+.ghc-merge-confirm:disabled { opacity: 0.55; cursor: default; }
+.ghc-merge-cancel { background: var(--button-default-bgColor-rest, #f6f8fa); color: var(--fgColor-default, #1f2328); }
+.ghc-merge-link { color: var(--fgColor-accent, #0969da); }

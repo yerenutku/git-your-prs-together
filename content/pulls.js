@@ -16,7 +16,7 @@
   let shownMap = {}; // { scope: count the badge last displayed } (persisted, so an increase while away still animates)
   let allRepos = false; // panel toggle on a repo page
   let openOnly = true; // My threads: only open PRs (panel toggle, remembered)
-  let authored = null; // { items, total, error, at }: my open PRs
+  let authored = null; // { items, total, closed, error, at }: my open PRs (closed: merged or closed, but GitHub still lists them)
   let pulsed = {}; // { "owner/repo#12": url of the newest unread comment the "new comments" marks already pulsed for }
 
   chrome.storage.local.get(["tabCounts", "myThreads", "reApprove", "threadSeen", "rrShown", "authored", "auPulsed", "threadsOpenOnly"]).then((s) => {
@@ -41,7 +41,7 @@
 
   // ---------- finding GitHub's tabs (old subnav and the new sidebar) ----------
 
-  const OURS = ".ghc-rr-badge, .ghc-threads-count, .ghc-threads-open, .ghc-au-count, .ghc-au-chip, #ghc-threads-panel, [data-ghc-threads]";
+  const OURS = ".ghc-rr-badge, .ghc-threads-count, .ghc-threads-open, .ghc-au-count, .ghc-au-chip, .ghc-merge-btn, #ghc-threads-panel, #ghc-merge-pop, [data-ghc-threads]";
   const LABEL = {
     review: /^Review requests?( \d+)?$/i,
     assigned: /^Assigned( to me)?( \d+)?$/i,
@@ -363,7 +363,7 @@
   function filesLabel(since) {
     if (!since) return null;
     const n = since.files;
-    return `${since.approx ? "~" : ""}${n} file${n === 1 ? "" : "s"}`;
+    return `${since.approx ? "~" : ""}${n} file${n === 1 ? "" : "s"} changed`;
   }
   function filesTip(since) {
     if (!since) return "";
@@ -667,12 +667,13 @@
       .filter((i) => all || inScope(i.repo))
       .map((i) => ({ i, s: GHCState.authoredState(i, seenAt(i.key)) }))
       .sort((a, b) => a.s.order - b.s.order || b.i.updatedAt.localeCompare(a.i.updatedAt));
-  const auChipText = (s) =>
+  // A ready PR shows the Merge button instead of a label (it has no unanswered comments, so nothing new either).
+  const auChip = (s) =>
     s.state === "attention"
-      ? `${s.fresh.length} new comment${s.fresh.length === 1 ? "" : "s"}`
-      : s.state === "ready" && s.fresh.length
-        ? `${AU_SHORT.ready} · ${s.fresh.length} new`
-        : AU_SHORT[s.state];
+      ? { state: "attention", text: `${s.fresh.length} new comment${s.fresh.length === 1 ? "" : "s"}` }
+      : s.state === "ready"
+        ? null
+        : { state: s.state, text: AU_SHORT[s.state] };
   // The "new comments" marks pulse a few times when a comment is new to me, then stay still (also on later page loads),
   // until a newer comment arrives. CSS plays the animation 3 times; .ghc-still switches it off.
   const newest = (s) => s.fresh.reduce((m, a) => (Date.parse(a.at) > Date.parse(m.at) ? a : m), s.fresh[0]);
@@ -707,7 +708,9 @@
     let c = tab.querySelector(".ghc-au-count");
     const href = tab.getAttribute("href");
     const page = href ? pageCount(href) : null;
-    const total = page?.count ?? (rows.length || null);
+    // GitHub's count lags behind a merge as its search does: leave out the PRs the background found merged or closed.
+    const gone = (authored?.closed || []).filter((k) => inScope(k.split("#")[0])).length;
+    const total = page?.count != null ? Math.max(rows.length, page.count - gone) : rows.length || null;
     if (total == null && !page?.error && !authored?.error) return c?.remove();
     if (!c) {
       c = el("span", "ghc-au-count");
@@ -755,14 +758,21 @@
     const ul = el("ul", "ghc-side-list");
     ul.setAttribute("aria-label", "Your open PRs and their state");
     for (const { i, s } of rows.slice(0, AU_SIDE_MAX)) {
-      const a = el("a", `ghc-side-row ghc-au-row ghc-au-${s.state}${pulsing(i, s) ? "" : " ghc-still"}`);
+      const chip = auChip(s);
+      const a = el("a", `ghc-side-row ghc-au-row ghc-au-${chip?.state || s.state}${pulsing(i, s) ? "" : " ghc-still"}`);
       a.href = GHC.safeUrl(s.fresh[0]?.url || i.url);
       a.title = auTip(i, s);
       const meta = el("span", "ghc-side-meta");
-      meta.append(el("span", "ghc-side-num", `#${i.number}`), el("span", `ghc-au-state ghc-au-${s.state}${pulsing(i, s) ? "" : " ghc-still"}`, auChipText(s)));
+      meta.append(el("span", "ghc-side-num", `#${i.number}`));
+      if (chip) meta.append(el("span", `ghc-au-state ghc-au-${chip.state}${pulsing(i, s) ? "" : " ghc-still"}`, chip.text));
       a.append(el("span", "ghc-side-title", i.title), meta);
       const li = el("li");
       li.append(a);
+      // Ready to merge: a green row with a Merge button (outside the link, so it doesn't open the PR).
+      if (s.state === "ready") {
+        li.className = "ghc-au-li-ready";
+        li.append(GHCMerge.button(i));
+      }
       ul.append(li);
     }
     if (rows.length > AU_SIDE_MAX) {
@@ -785,25 +795,39 @@
       if (!row) continue;
       const i = byPath.get(prPath(a.href));
       let chip = row.querySelector(".ghc-au-chip");
+      let btn = row.querySelector(".ghc-merge-btn");
       if (!i) {
         chip?.remove();
+        btn?.remove();
         row.classList.remove("ghc-au-row-hot");
         continue;
       }
       const s = GHCState.authoredState(i, seenAt(i.key));
-      if (!chip) {
-        chip = el("span", "ghc-au-chip");
-        const slot = row.querySelector("[class*='trailingBadgesContainer']");
-        if (slot) slot.append(chip);
-        else a.after(chip);
+      const slot = row.querySelector("[class*='trailingBadgesContainer']");
+      const place = (e) => (slot ? slot.append(e) : (row.querySelector(".ghc-au-chip, .ghc-merge-btn") || a).after(e));
+      const want = auChip(s);
+      if (!want) {
+        chip?.remove();
+        chip = null;
+      } else {
+        if (!chip) {
+          chip = el("span", "ghc-au-chip");
+          if (btn) btn.before(chip);
+          else place(chip);
+        }
+        if (chip.dataset.state !== want.state) chip.className = `ghc-au-chip ghc-au-${want.state}`;
+        chip.dataset.state = want.state;
+        if (chip.textContent !== want.text) chip.textContent = want.text;
+        chip.title = `${s.label}: ${s.reason}`;
+        chip.classList.toggle("ghc-still", !pulsing(i, s));
       }
-      const text = auChipText(s);
-      if (chip.dataset.state !== s.state) chip.className = `ghc-au-chip ghc-au-${s.state}`;
-      chip.dataset.state = s.state;
-      if (chip.textContent !== text) chip.textContent = text;
-      chip.title = `${s.label}: ${s.reason}`;
+      // Ready to merge: the Merge button instead of a label (kept while it shows "Merged").
+      if (s.state === "ready" && (!btn || btn.dataset.key !== i.key)) {
+        btn?.remove();
+        place(GHCMerge.button(i));
+      } else if (s.state !== "ready" && btn && !btn.disabled) btn.remove();
       row.classList.toggle("ghc-au-row-hot", s.fresh.length > 0);
-      chip.classList.toggle("ghc-still", !pulsing(i, s));
+      row.classList.toggle("ghc-au-row-ready", s.state === "ready");
       row.classList.toggle("ghc-still", !pulsing(i, s));
     }
   }
@@ -837,6 +861,7 @@
     if (location.pathname !== lastPath) {
       lastPath = location.pathname;
       closePanel();
+      GHCMerge.close();
     }
     if (!onDashboard()) return;
     renderBadge();

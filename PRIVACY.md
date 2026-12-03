@@ -9,14 +9,16 @@ Git Your PRs Together is a browser extension that shows the state of your GitHub
 - **The GitHub pages you open** on that address, to add its labels, tabs and pickers to them.
 
 ## What it changes on GitHub
-Two features click GitHub's own controls on the page for you, and GitHub saves the result under your account, as if you had clicked them yourself:
+Three features act on GitHub for you, and GitHub saves the result under your account, as if you had done it yourself:
 - **Auto-viewed** (on by default) marks a pull request's file as "Viewed" after you've read it. You can pause it with the switch on the page, or turn it off for a single file.
 - **The reviewers picker**: when you select or unselect someone in its list, it searches for them in GitHub's reviewer picker and clicks their entry there, which requests their review or removes that request.
+- **Merge** (on your PRs that GitHub says are ready to merge): only after you click Merge and then confirm, it asks GitHub to merge that pull request with the method and commit title you confirmed, the same request GitHub's own merge button sends.
 
 ## What it stores
 Everything is stored in your browser's extension storage (`chrome.storage.local` / `browser.storage.local`) on your device:
 - your settings, including the optional personal access token;
-- the PR data above and which comments and notifications you've already seen.
+- the PR data above and which comments and notifications you've already seen;
+- the merge method you last used in each repository.
 
 Removing the extension deletes all of it.
 
