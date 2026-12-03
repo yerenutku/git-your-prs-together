@@ -8,7 +8,10 @@
 //                reviews: [{ id, state, author, at, body }] }],            // my open PRs
 //   theirs:   [{ repo, number, title, author, comments: [...], threads: [{ resolved, path, comments: [...] }] }],
 //                                                                         // PRs by others I commented on / reviewed
-//   reRequested: [{ repo, number, title, author, requestedAt, requestedBy }],
+//   reRequested: [{ repo, number, title, author, requestedAt, requestedBy,
+//                   reviewedSha, headSha }],  // reviewedSha != headSha: new commits since my review (the bottom bar)
+//   reviewRequests: [{ repo, number, title, author }],                  // what the "Review requests" tab lists
+//   files: [{ path, height, legacy, noButton }],                        // <pr>/files and /changes: see filesChanged()
 //   dismissed:   [{ repo, number, title, author, approvedSha, headSha, approvedAt, dismissedAt, dismissedBy }],
 //   signedIn: true,      // the browser's GitHub session; false = every page redirects to /login
 //   ssoExpired: false,   // signed in, but the org's single sign-on expired (lists come back empty)
@@ -31,6 +34,7 @@
 // The API is what the token path reads; the pages' JSON (/pulls?q=, <pr>/page_data/...) is what the session path reads.
 // Times are ISO strings. A comment's url is derived from its place, so it stays the same across steps.
 
+import crypto from "node:crypto";
 import http from "node:http";
 
 export const WEB = "https://acme.ghe.com";
@@ -211,6 +215,7 @@ function search(w, q) {
   const open = (p) => (p.state || "OPEN") === "OPEN";
   if (/author:@me/.test(q) && !/-author:@me/.test(q)) return listedMine(w);
   if (/user-review-requested:@me/.test(q)) return w.reRequested || [];
+  if (/(^|\s)review-requested:@me/.test(q)) return w.reviewRequests || [];
   if (/reviewed-by:@me/.test(q)) return [...(w.reRequested || []), ...(w.dismissed || [])].filter((p) => !/is:open/.test(q) || open(p));
   // unsearchable: GitHub's commenter: search misses it (as it did for a real PR), only opening it in the browser finds it.
   if (/commenter:@me/.test(q)) return (w.theirs || []).filter((p) => !p.unsearchable);
@@ -313,7 +318,8 @@ function web(world, req, u) {
     return data ? { json: data } : { status: 404, json: {} };
   }
   if (wantsJson && /^\/pulls(\/|$)/.test(path)) {
-    const q = u.searchParams.get("q") || (path.startsWith("/pulls/authored") ? "is:pr is:open author:@me" : "");
+    const tab = { "/pulls/authored": "is:pr is:open author:@me", "/pulls/review-requested": "is:pr is:open review-requested:@me" }[path];
+    const q = u.searchParams.get("q") || tab || "";
     const results = world.ssoExpired ? [] : search(world, q).map((p) => listItem(world, p));
     return { json: { payload: { pullsDashboardSurfaceContentRoute: { results, pageInfo: { openCount: results.length }, error: null } } } };
   }
@@ -325,6 +331,8 @@ function web(world, req, u) {
     return { json: { meta: { title: `${p.title} by ${p.author} · Pull Request #${p.number} · ${p.repo}` }, payload: { pullRequestsOverviewIndexRoute: { lastActivityTimestamp: updatedAt(world, p) } } } };
   }
   if (wantsJson) return { status: 406, json: {} };
+  const changed = path.match(/^\/([^/]+\/[^/]+)\/pull\/(\d+)\/(files|changes)/);
+  if (changed && world.files) return { html: page(world, `Files changed ${changed[1]}#${changed[2]}`, filesChanged(world.files, `/${changed[1]}/pull/${changed[2]}`)) };
   const pr = path.match(/^\/([^/]+\/[^/]+)\/pull\/(\d+)/);
   if (pr) return { html: page(world, `PR ${pr[1]}#${pr[2]}${world.prAuthor ? ` by ${world.prAuthor} · Pull Request #${pr[2]} · ${pr[1]}` : ""}`, `<h1>Fake PR ${esc(pr[1])}#${pr[2]}</h1>${world.picker ? picker(world.picker) : ""}`) };
   if (/^\/pulls(\/|$)/.test(path)) {
@@ -426,6 +434,67 @@ function picker({ company, requested, people }) {
     render("");
     input.focus();
   };
+})();
+</script>`;
+}
+
+// A diff id as GitHub makes them: "diff-" and a hash of the file's path, so the same file has the same id on every PR.
+export const diffId = (path) => `diff-${crypto.createHash("sha256").update(path).digest("hex")}`;
+
+// "Files changed" as GitHub's behaves where it matters to content/autoviewed.js: one card per file (id "diff-<hash>")
+// with a sticky header and a Viewed button (`legacy`: the older checkbox; `noButton`: none, as on your own PR).
+// Ticking collapses the file and, if its top is above the screen, scrolls to it, as GitHub does. Scroll anchoring is
+// off, so a collapse moves the page unless something corrects it. What is Viewed survives navigating away and back;
+// every tick and un-tick is logged in localStorage "fakeTicks" ("<pr> <path> on|off").
+function filesChanged(files, pr) {
+  const repo = pr.split("/").slice(0, 3).join("/");
+  const card = ({ path, height = 300, legacy, noButton }) => {
+    const control = noButton
+      ? ""
+      : legacy
+        ? '<label class="js-reviewed-toggle"><input type="checkbox" class="js-reviewed-checkbox"> Viewed</label>'
+        : '<button type="button" class="viewed" aria-pressed="false" aria-label="Not Viewed">Viewed</button>';
+    return `<div class="file" id="${diffId(path)}" data-path="${esc(path)}"><div class="file-header"><h3>${esc(path)}</h3><span>${control}</span></div><div class="body" style="height:${height}px"></div></div>`;
+  };
+  return `<style>
+html { overflow-anchor: none; }
+.toolbar { position: fixed; top: 8px; right: 16px; z-index: 2; display: flex; gap: 12px; align-items: center; }
+.file { border: 1px solid #d0d7de; margin-bottom: 8px; }
+.file-header { position: sticky; top: 48px; display: flex; justify-content: space-between; align-items: center; height: 36px; padding: 0 8px; background: #f6f8fa; }
+.file-header h3 { font-size: 13px; margin: 0; }
+.file-header > span { display: flex; align-items: center; }
+.body { background: repeating-linear-gradient(#fff 0 19px, #eef 19px 20px); }
+.file[data-viewed="true"] .body { display: none; }
+</style>
+<div class="toolbar">
+  <a id="tab-conversation" href="${pr}">Conversation</a> <a id="tab-commits" href="${pr}/commits">Commits</a> <a id="tab-checks" href="${pr}/checks">Checks</a>
+  <a id="elsewhere" href="${repo}/issues">Issues</a>
+  <button type="button" id="submit-review">Submit review</button>
+</div>
+${files.map(card).join("")}
+<script>
+(() => {
+  const key = "fakeViewed " + ${JSON.stringify(pr)};
+  const viewed = new Set(JSON.parse(localStorage.getItem(key) || "[]"));
+  const show = (card, on) => {
+    card.dataset.viewed = String(on);
+    const b = card.querySelector("button.viewed");
+    if (b) { b.setAttribute("aria-pressed", String(on)); b.setAttribute("aria-label", on ? "Viewed" : "Not Viewed"); }
+    const box = card.querySelector("input.js-reviewed-checkbox");
+    if (box) box.checked = on;
+  };
+  const set = (card, on) => {
+    show(card, on);
+    on ? viewed.add(card.dataset.path) : viewed.delete(card.dataset.path);
+    localStorage.setItem(key, JSON.stringify([...viewed]));
+    localStorage.setItem("fakeTicks", JSON.stringify([...JSON.parse(localStorage.getItem("fakeTicks") || "[]"), ${JSON.stringify(pr)} + " " + card.dataset.path + (on ? " on" : " off")]));
+    if (on && card.getBoundingClientRect().top < 48) setTimeout(() => card.scrollIntoView(), 30);
+  };
+  for (const card of document.querySelectorAll(".file")) {
+    show(card, viewed.has(card.dataset.path));
+    card.querySelector("button.viewed")?.addEventListener("click", () => set(card, card.dataset.viewed !== "true"));
+    card.querySelector("input.js-reviewed-checkbox")?.addEventListener("change", (e) => set(card, e.target.checked));
+  }
 })();
 </script>`;
 }

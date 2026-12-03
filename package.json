@@ -9,6 +9,7 @@
     "e2e:notify": "node e2e/notify.mjs",
     "e2e:reviewers": "node e2e/reviewers.mjs",
     "e2e:host": "node e2e/host.mjs",
+    "e2e:pages": "node e2e/pages.mjs",
     "e2e:upgrade": "node e2e/upgrade.mjs",
     "stage": "node e2e/stage.mjs",
     "stage:reviewers": "node e2e/stage-reviewers.mjs",

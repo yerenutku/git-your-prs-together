@@ -34,6 +34,7 @@ jobs:
       - run: npm run e2e:notify
       - run: npm run e2e:reviewers
       - run: npm run e2e:host
+      - run: npm run e2e:pages
       - run: git fetch --depth=1 origin tag v0.8.7 # the released version the upgrade test starts from
       - run: npm run e2e:upgrade
       - if: failure()

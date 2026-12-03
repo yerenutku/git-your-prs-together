@@ -7,7 +7,7 @@ The full list of what the extension does, so that nothing gets forgotten or brok
 - Before a release, walk through the lines marked **no test** by hand.
 - "No token" is the normal case. A line says so when it needs one.
 
-**Tested by:** `notify`, `reviewers`, `host`, `upgrade` are `npm run e2e:<name>` (fake GitHub, no sign-in).
+**Tested by:** `notify`, `reviewers`, `host`, `pages`, `upgrade` are `npm run e2e:<name>` (fake GitHub, no sign-in).
 
 ## Header
 | Behaviour | Code | Tested by |
@@ -70,11 +70,11 @@ The full list of what the extension does, so that nothing gets forgotten or brok
 | "My threads" replaces "Assigned to me": new replies, open and resolved threads, last 3 weeks | `content/pulls.js` | notify |
 | Grey counter (open PRs I take part in), blue badge (with unread replies) | `content/pulls.js` | notify |
 | Open only by default; "Show closed too" is remembered | `content/pulls.js` | notify |
-| On a repo's PR page: that repo, with "All repos" | `content/pulls.js` | **no test** |
+| On a repo's PR page: that repo, with "All repos" | `content/pulls.js` | pages |
 | "Re-review": PRs whose approval was dismissed, tab list and panel | `content/pulls.js` | notify (count only) |
 | Files changed since my approval, and opening that comparison (**needs a token**) | `background.js` | host, notify (the notification's link) |
-| Bottom bar: reviewed PRs with new commits; × hides until the next push | `content/statusbar.js` | **no test** |
-| Counter on "Review requests", with a +N / −N bubble | `content/pulls.js` | **no test** |
+| Bottom bar: reviewed PRs with new commits; × hides until the next push | `content/statusbar.js` | pages (not the token path) |
+| Counter on "Review requests", with a +N / −N bubble | `content/pulls.js` | pages (not the token fallback) |
 
 ## Reviewer picker
 | Behaviour | Code | Tested by |
@@ -100,11 +100,11 @@ The full list of what the extension does, so that nothing gets forgotten or brok
 ## Auto-mark files as Viewed
 | Behaviour | Code | Tested by |
 |---|---|---|
-| A file is ticked once its top and bottom were on screen and it scrolled out of the top | `content/autoviewed.js` | **no test** |
-| Last files ticked on leaving (review button, PR tab, link, browser tab) | `content/autoviewed.js` | **no test** |
-| The page stays put while a file collapses | `content/autoviewed.js` | **no test** |
-| "Auto" switch per file, remembered per PR | `content/autoviewed.js` | **no test** |
-| Floating pause switch; off entirely in the options | `content/autoviewed.js`, `options.js` | **no test** |
+| A file is ticked once its top and bottom were on screen and it scrolled out of the top | `content/autoviewed.js` | pages |
+| Last files ticked on leaving (review button, PR tab, link, browser tab) | `content/autoviewed.js` | pages |
+| The page stays put while a file collapses | `content/autoviewed.js` | pages |
+| "Auto" switch per file, remembered per PR | `content/autoviewed.js` | pages |
+| Floating pause switch; off entirely in the options | `content/autoviewed.js`, `options.js` | pages |
 
 ## Options page
 | Behaviour | Code | Tested by |
