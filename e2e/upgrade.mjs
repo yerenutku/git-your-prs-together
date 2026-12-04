@@ -32,6 +32,17 @@ const people = [
   { name: "github.com with a token", host: "github.com", token: "dotcom-token" },
 ];
 const FROM_DIR = process.env.FROM_DIR;
+// Old versions open their options page by themselves on install, which can interrupt our own navigation to it: again.
+async function openOptions(page) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await page.goto(`chrome-extension://${EXT_ID}/options.html`);
+    } catch (e) {
+      if (attempt === 5 || !/interrupted by another navigation/.test(e.message)) throw e;
+      await page.waitForTimeout(500);
+    }
+  }
+}
 const oldBackground = FROM_DIR ? fs.readFileSync(path.join(FROM_DIR, "background.js"), "utf8") : execFileSync("git", ["-C", EXT, "show", `${FROM}:background.js`], { encoding: "utf8", maxBuffer: 1e8 });
 // Later 0.8 versions read github.com without anything saved.
 if (oldBackground.includes('apiBase: "https://api.github.com"')) people.push({ name: "github.com by default, options never opened", host: "github.com", token: "", untouched: true });
@@ -92,7 +103,7 @@ for (const who of people) {
     b = await start();
     let page = await b.ctx.newPage();
     if (!who.untouched) {
-      await page.goto(`chrome-extension://${EXT_ID}/options.html`);
+      await openOptions(page);
       await page.waitForTimeout(500);
       await page.fill("#host", who.host);
       await page.fill("#token", who.token);

@@ -34,7 +34,9 @@ const ctx = await chromium.launchPersistentContext(profile, {
   channel: "chromium",
   headless: process.env.HEADED !== "1",
   viewport: { width: 1280, height: 800 },
-  args: [`--disable-extensions-except=${EXT}`, `--load-extension=${EXT}`, NO_NETWORK],
+  // A wheel turn scrolls at once: on Linux (CI) it is animated, and the extension's correction while a file collapses
+  // cuts the animation short, which would make the "your own scrolling is kept" check depend on timing.
+  args: [`--disable-extensions-except=${EXT}`, `--load-extension=${EXT}`, "--disable-smooth-scrolling", NO_NETWORK],
 });
 for (const origin of [WEB, DOTCOM]) await ctx.route(`${origin}/**`, (route) => fulfill(route, world));
 
