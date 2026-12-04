@@ -33,6 +33,7 @@ The full list of what the extension does, so that nothing gets forgotten or brok
 | Reads GitHub's page JSON with the browser's sign-in, every minute and on page loads | `session-source.js` | notify |
 | Falls back to the API with the token (**needs a token**) | `background.js` | notify (second run) |
 | Signed out or SSO expired: red bar, naming the organizations | `session-source.js`, `content/statusbar.js` | notify |
+| Page data unreadable and no token: the bar says a token works as a backup | `background.js` | host |
 | Firefox containers: reads through an open GitHub tab, or says to keep one open | `session-source.js` | notify |
 
 ## Desktop notifications
@@ -77,6 +78,18 @@ The full list of what the extension does, so that nothing gets forgotten or brok
 | Counter on "Review requests", with a +N / −N bubble; needs no token | `content/pulls.js` | pages |
 | If GitHub's own count fails: counted through the API with a token, else "!" with the reason | `content/pulls.js`, `background.js` | pages |
 
+## When the token is the reason something is missing
+The prompt sits where the information would be. A token is optional, so none set is a hint, not a warning. Settings never open by themselves, there is no prompt on always-visible places (the lists under the tabs), and no separate switch: a working token turns the feature on. A new token-only feature uses `GHC.tokenNote`.
+
+| Behaviour | Code | Tested by |
+|---|---|---|
+| No token: quiet line in the Re-review panel with "Add a token" (only when the list has PRs) | `content/common.js`, `content/pulls.js` | host |
+| Token refused (expired, revoked): amber line there with "Check token" | `background.js`, `content/pulls.js` | host |
+| Token can't read some of those PRs (scope, single sign-on): amber line counting them; a PR the API's search only hasn't caught up on doesn't count | `background.js`, `content/pulls.js` | host |
+| Page data unreadable: red bar and panel error with "Add a token", or "Check token" when GitHub turned the token down; any other API error gets no button | `background.js`, `content/statusbar.js`, `content/pulls.js` | host |
+| "Add a token" / "Check token" open the options at that GitHub's token box | `content/common.js`, `background.js` | host |
+| The options don't just say "Works" for a token that couldn't read some of those PRs: they point at "Configure SSO" | `options.js` | host |
+
 ## Reviewer picker
 | Behaviour | Code | Tested by |
 |---|---|---|
@@ -117,7 +130,6 @@ The full list of what the extension does, so that nothing gets forgotten or brok
 | No Save button: changes save by themselves (typing after a pause or on closing the tab), "Saved" shows; a half-typed address is never saved | `options.js` | host |
 | Remove asks first when a token would be deleted | `options.js` | host |
 | "Allow access" when the browser doesn't let the extension read a GitHub | `options.js` | **no test** |
-| "Add a token" buttons (Re-review panel, token errors, red bar) open the options at that GitHub's token box | `content/common.js`, `content/pulls.js`, `content/statusbar.js`, `background.js` | host (panel), **no test** for the errors and bar |
 | Contributor lists per repo | `options.js` | upgrade (kept) |
 | Auto-viewed on/off, notification kinds | `options.js` | notify, upgrade |
 | "Send a test notification" | `options.js` | **no test** |

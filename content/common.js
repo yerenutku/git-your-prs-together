@@ -43,6 +43,16 @@ window.GHC = {
     b.onclick = () => GHC.alive() && chrome.runtime.sendMessage({ type: "openOptions" });
     return b;
   },
+  // The line for what is missing because of the token, with the button: a quiet hint where none is set (nothing is
+  // wrong, a token is optional), a warning where the one that is set doesn't work. Every token-only feature uses this.
+  tokenNote(text, broken) {
+    const p = document.createElement("p");
+    p.className = broken ? "ghc-token-note ghc-token-warn" : "ghc-token-note";
+    p.append(`${text} `, GHC.tokenButton(broken ? "Check token" : "Add a token"));
+    return p;
+  },
+  // The button for a stored error that a token would help with (background.js says which: "add" or "check").
+  tokenAction: (state) => (state?.tokenAction ? GHC.tokenButton(state.tokenAction === "check" ? "Check token" : "Add a token") : null),
   debounce(fn, ms) {
     let t;
     return (...a) => {

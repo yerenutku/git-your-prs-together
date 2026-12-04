@@ -68,10 +68,23 @@ async function api(path, settings) {
       const body = await res.json();
       detail = [body.message, ...(body.errors || []).map((e) => e.message)].filter(Boolean).join("; ");
     } catch {}
-    throw new Error(`${res.status} ${detail || path}`);
+    throw Object.assign(new Error(`${res.status} ${detail || path}`), { status: res.status });
   }
   return res.json();
 }
+
+// Whether GitHub turned the token down, rather than something passing: "refused" (expired, revoked, mistyped) or
+// "blocked" (it works, but may not read this: scope, single sign-on, organization policy). Else null.
+function tokenProblem(e) {
+  if (e?.status === 401) return "refused";
+  return e?.status === 403 && !/rate limit/i.test(e.message) ? "blocked" : null;
+}
+
+// Stored with a failed refresh through the API: when the token is why, say so, with a button to check it.
+const apiFailure = (e) =>
+  tokenProblem(e)
+    ? { error: `couldn't read GitHub's page data, and your token didn't work either (${e.message})`, tokenAction: "check" }
+    : { error: String(e), tokenAction: undefined };
 
 async function apiAll(path, settings) {
   const out = [];
@@ -86,8 +99,6 @@ async function apiAll(path, settings) {
 
 // PRs I reviewed whose head commit moved after my last review.
 async function computeReReview(settings) {
-  if (!settings.token) return { error: "no-token", items: [] };
-
   const me = (await api("/user", settings)).login;
   const q = encodeURIComponent(`is:pr is:open reviewed-by:${me} -author:${me} archived:false`);
   const found = await api(`/search/issues?q=${q}&per_page=50`, settings);
@@ -136,7 +147,10 @@ async function graphqlFull(query, variables, settings) {
     headers: { Authorization: `Bearer ${settings.token}`, "Content-Type": "application/json" },
     body: JSON.stringify({ query, variables }),
   });
-  if (!res.ok) throw new Error(`${res.status} graphql`);
+  if (!res.ok) {
+    const detail = await res.json().then((b) => b.message, () => null);
+    throw Object.assign(new Error(`${res.status} ${detail || "graphql"}`), { status: res.status });
+  }
   const json = await res.json();
   if (json.errors?.length) console.warn("[companion] graphql errors", json.errors);
   if (json.errors?.length && !json.data) throw new Error(json.errors[0].message);
@@ -216,10 +230,6 @@ function summarizePr(pr, me) {
 }
 
 async function refreshDashboard(settings) {
-  if (!settings.token) {
-    await settings.store.set({ myThreads: { error: "no-token", items: [], at: Date.now() } });
-    return;
-  }
   try {
     const me = await getMe(settings);
     const since = new Date(Date.now() - 21 * 864e5).toISOString().slice(0, 10);
@@ -244,7 +254,7 @@ async function refreshDashboard(settings) {
   } catch (e) {
     console.warn("[companion] dashboard refresh failed", e);
     const prev = (await settings.store.get("myThreads")).myThreads;
-    await settings.store.set({ myThreads: { ...(prev || { items: [] }), error: String(e), at: Date.now() } });
+    await settings.store.set({ myThreads: { ...(prev || { items: [] }), ...apiFailure(e), at: Date.now() } });
   }
 }
 
@@ -337,32 +347,41 @@ async function dismissedApprovals(settings) {
 }
 
 async function refreshReApprove(settings) {
-  if (!settings.token) {
-    await settings.store.set({ reApprove: { error: "no-token", items: [], at: Date.now() } });
-    return;
-  }
   try {
     const { me, items } = await dismissedApprovals(settings);
     await settings.store.set({ reApprove: { me, items, at: Date.now() } });
   } catch (e) {
     console.warn("[companion] re-approve refresh failed", e);
     const prev = (await settings.store.get("reApprove")).reApprove;
-    await settings.store.set({ reApprove: { ...(prev || { items: [] }), error: String(e), at: Date.now() } });
+    await settings.store.set({ reApprove: { ...(prev || { items: [] }), ...apiFailure(e), at: Date.now() } });
   }
 }
 
 // GitHub's pages don't say which files changed since my approval. With a token the API does: added to what they gave.
+// Where the token is why they are missing, the item says so (tokenProblem), and the panel asks to check the token.
 async function addFilesChanged(settings, items) {
   if (!settings.token || !items.length) return;
+  let known = new Map();
   try {
-    const known = new Map((await dismissedApprovals(settings)).items.map((i) => [i.key.toLowerCase(), i]));
-    for (const item of items) {
-      const found = known.get(item.key.toLowerCase());
-      if (found) Object.assign(item, { approvedSha: found.approvedSha, since: found.since });
-    }
+    known = new Map((await dismissedApprovals(settings)).items.map((i) => [i.key.toLowerCase(), i]));
   } catch (e) {
     console.warn("[companion] files changed since approval: the API didn't say", settings.host, e);
+    if (tokenProblem(e) === "refused") return void items.forEach((item) => (item.tokenProblem = "refused"));
   }
+  await Promise.all(
+    items.map(async (item) => {
+      const found = known.get(item.key.toLowerCase());
+      if (found) return Object.assign(item, { approvedSha: found.approvedSha, since: found.since });
+      // The search leaves out what the token may not see, without saying so: ask for the PR itself. Only a refusal
+      // counts: a PR the search merely hasn't caught up on is read fine.
+      try {
+        await api(`/repos/${item.repo}/pulls/${item.number}`, settings);
+      } catch (e) {
+        const problem = e.status === 404 ? "blocked" : tokenProblem(e); // a private repo it can't see is a 404
+        if (problem) item.tokenProblem = problem;
+      }
+    })
+  );
 }
 
 // Counts for tab badges: the content script hands us the exact search query behind the tab
@@ -518,10 +537,6 @@ function summarizeAuthored(pr, me) {
 }
 
 async function refreshAuthored(settings) {
-  if (!settings.token) {
-    await settings.store.set({ authored: { error: "no-token", items: [], at: Date.now() } });
-    return;
-  }
   try {
     const me = await getMe(settings);
     const { data, errors } = await graphqlFull(
@@ -546,6 +561,7 @@ async function refreshAuthored(settings) {
           (errors.length ? `: ${[...new Set(errors.map((e) => e.message))].join("; ")}` : "") +
           " (check the token's permissions in the extension options)"
         : undefined;
+    const tokenAction = error ? "check" : undefined;
     const reRequested = [];
     for (const pr of data.rr?.nodes || []) {
       if (!pr?.repository) continue;
@@ -563,14 +579,14 @@ async function refreshAuthored(settings) {
       });
     }
     await settings.store.set({
-      authored: { me, items, total: (data.a?.issueCount ?? nodes.length) - closed.length, closed, error, at: Date.now() },
+      authored: { me, items, total: (data.a?.issueCount ?? nodes.length) - closed.length, closed, error, tokenAction, at: Date.now() },
       reRequested: { me, items: reRequested, at: Date.now() },
       everWorked: true,
     });
   } catch (e) {
     console.warn("[companion] authored refresh failed", e);
     const prev = (await settings.store.get("authored")).authored;
-    await settings.store.set({ authored: { ...(prev || { items: [] }), error: String(e), at: Date.now() } });
+    await settings.store.set({ authored: { ...(prev || { items: [] }), ...apiFailure(e), at: Date.now() } });
   }
 }
 
@@ -770,7 +786,7 @@ async function refreshSource(settings) {
     await store.set({ reReview: { ...result, at: Date.now() } });
   } catch (e) {
     console.warn("[companion] refresh failed", settings.host, e);
-    await store.set({ reReview: { items: [], error: String(e), at: Date.now() } });
+    await store.set({ reReview: { items: [], ...apiFailure(e), at: Date.now() } });
   }
   await feeds;
 }
@@ -778,13 +794,14 @@ async function refreshSource(settings) {
 // Nothing else to fall back on: say why on every surface (the bar, the tabs) instead of showing nothing.
 async function storeFailure(settings, e) {
   const signedOut = e instanceof SignedOut;
-  const error = signedOut ? `${e.message} (or add a token in the options)` : `couldn't read GitHub's page data: ${e.message}`;
+  // Without the search query in a failed path: it fills the bar and says nothing (the console has all of it).
+  const error = signedOut ? `${e.message} (or add a token in the options)` : `couldn't read GitHub's page data (${e.message.replace(/\?\S*/, "")}). A token works as a backup`;
   const prev = await settings.store.get(["authored", "myThreads", "reApprove", "reReview", "everWorked"]);
   // github.com is always in the list. Someone who works on another GitHub only isn't signed in there, and that is
   // no problem to report: no red bar on github.com. (An expired single sign-on is one.)
   const unused = signedOut && settings.multi && settings.host === GHHost.DEFAULT && !prev.everWorked && !/single sign-on/.test(e.message);
   const failed = {};
-  for (const k of ["authored", "myThreads", "reApprove", "reReview"]) failed[k] = { items: [], ...prev[k], me: undefined, error, unused, at: Date.now() };
+  for (const k of ["authored", "myThreads", "reApprove", "reReview"]) failed[k] = { items: [], ...prev[k], me: undefined, error, tokenAction: "add", unused, at: Date.now() };
   await settings.store.set(failed);
 }
 
@@ -888,7 +905,7 @@ chrome.runtime.onMessage.addListener((msg, sender, send) => {
     addVisited(host).then(() => send(true));
     return true;
   }
-  // "Add a token" on a GitHub page: the options, at that GitHub's token box.
+  // "Add a token" or "Check token" on a GitHub page: the options, at that GitHub's token box.
   if (msg.type === "openOptions" && host) {
     chrome.tabs.create({ url: `${chrome.runtime.getURL("options.html")}#token=${host}` }).then(() => send(true));
     return true;

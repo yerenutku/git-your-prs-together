@@ -53,6 +53,7 @@ When a page loads, a little poop flies in from the left to a fan beside GitHub's
 ### Where the data comes from
 - **Your browser's sign-in, no token needed.** Every minute the background worker reads the same JSON that GitHub's own pages load: PR lists (`/pulls?q=…`) and, per PR, `page_data/conversation_comments`, `threads`, `review_requests`, `merge_box` and `status_checks`. It sees every PR you can see in the browser.
 - **The token is a fallback.** If that page data can't be read, the extension uses the API with that GitHub's token from the options. The token also enables "files changed since my approval".
+- **It says when a token would help, or has stopped working.** Where something is missing for lack of a token there is a short line with **Add a token**; where the token you added is refused or can't read a PR (expired, missing scope, no single sign-on authorization) it is a warning with **Check token**. Both open the options at that GitHub's token box. Settings never open by themselves.
 - **Problems are shown, not hidden.** If you're signed out of GitHub, or your organization's single sign-on has expired, a red bar at the bottom of every GitHub page says so, instead of the extension quietly showing nothing.
 
 ### Desktop notifications
@@ -94,7 +95,7 @@ Replaces "Assigned to me" in the PR dashboard sidebar.
 - On a repo's PR page it shows that repo; "All repos" switches to everything.
 
 ### "Re-review" tab
-- PRs whose approval from you was dismissed, usually by a new push. Listed in the panel and under the tab, with how many files changed since your approval (with a token: the panel has an **Add a token** button that takes you to the right box).
+- PRs whose approval from you was dismissed, usually by a new push. Listed in the panel and under the tab, with how many files changed since your approval (with a token: without one the panel has an **Add a token** button, and with one that doesn't work a **Check token** button, both taking you to the right box).
 - Opens straight to "changes since my approval" when the approved commit is known (token), else to Files changed.
 
 ### Re-review bar
@@ -134,7 +135,7 @@ The extension is plain JavaScript (Manifest V3); there's no build step, and this
 | `npm run e2e:notify` | Plays a story against a fake GitHub (`e2e/fake-github.mjs`): comments, replies, ready to merge, merging from the dashboard, re-review, opting out and in, the "your turn" marks, signed out and SSO expired. It runs twice: with the session data and with the token. |
 | `npm run e2e:reviewers` | The reviewer picker against a fake picker that behaves like GitHub's, including save-on-close, a made-up organization and repos without a contributors graph. |
 | `npm run stage:reviewers` | A window with that made-up organization, to try the picker and its filter by hand (`-- --list box` or `none`, `--theme dark`); `--auto` saves screenshots to `e2e/out/stage/`. |
-| `npm run e2e:host` | Several GitHubs: github.com by default on install (no options page), picking up a company GitHub on a visit, adding and removing one, refusing other sites, each showing only its own PRs, tokens going only to their own, and moving 0.8's one-GitHub storage over. |
+| `npm run e2e:host` | Several GitHubs: github.com by default on install (no options page), picking up a company GitHub on a visit, adding and removing one, refusing other sites, each showing only its own PRs, tokens going only to their own, the "Add a token" and "Check token" prompts (no token, refused, no single sign-on, page data unreadable), and moving 0.8's one-GitHub storage over. |
 | `npm run e2e:pages` | On GitHub's pages: auto-marking files as Viewed (against a fake "Files changed"), the re-review bar, the "Review requests" counter, and a repo's PR page with "All repos". |
 | `npm run e2e:upgrade` | A real update from the released v0.8.7 in one browser profile: the configured GitHub, token, settings and data are still there, and nothing is notified twice. |
 | `npm run e2e:check -- <paths>` | Loads the extension into a signed-in test browser, opens real GitHub pages and reports what it drew, plus a screenshot in `e2e/out/`. |

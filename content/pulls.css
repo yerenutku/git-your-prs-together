@@ -159,7 +159,6 @@
 .ghc-tp-empty, .ghc-tp-error { margin: 0; padding: 14px; color: var(--fgColor-muted, #656d76); }
 .ghc-tp-error { color: var(--fgColor-danger, #d1242f); border-bottom: 1px solid var(--borderColor-muted, #d8dee4); }
 .ghc-tp-list { list-style: none; margin: 0; padding: 0; }
-.ghc-tp-hint { margin: 0; padding: 10px 14px; border-top: 1px solid var(--borderColor-muted, #d8dee4); color: var(--fgColor-muted, #656d76); }
 .ghc-tp-row + .ghc-tp-row { border-top: 1px solid var(--borderColor-muted, #d8dee4); }
 .ghc-tp-link {
   display: block;

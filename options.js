@@ -26,8 +26,9 @@ function showTokenBlock(card) {
   if (host) a.href = `${host.web}/settings/tokens/new?scopes=repo,read:user&description=${encodeURIComponent("Git Your PRs Together")}`;
   else a.removeAttribute("href"); // the address comes first
 }
-// Asks that GitHub, and only that one, whose token this is.
-async function checkToken(card) {
+// Asks that GitHub, and only that one, whose token this is. `unread`: how many PRs the last refresh found the saved
+// token can't read (single sign-on, say), which asking who it is doesn't show.
+async function checkToken(card, unread = 0) {
   const token = card.querySelector(".token").value.trim();
   const host = hostOf(card);
   if (!token) return tokenState(card, "");
@@ -43,6 +44,7 @@ async function checkToken(card) {
     // Classic tokens list their scopes; fine-grained ones don't.
     const scopes = r.headers.get("x-oauth-scopes");
     if (scopes != null && !scopes.split(/,\s*/).includes("repo")) return say(`Signed in as ${login}, but the token lacks the repo scope: private repositories stay hidden.`, "warn");
+    if (unread) return say(`Signed in as ${login}, but the token can't read ${unread === 1 ? "a PR" : `${unread} PRs`} waiting for your re-review. If the organization uses single sign-on, click Configure SSO next to the token on GitHub.`, "warn");
     say(`✓ Works: signed in as ${login}.`, "ok");
   } catch {
     say(`✗ Couldn't reach ${host.host} to check it.`, "bad");
@@ -136,9 +138,11 @@ async function load() {
   for (const e of document.querySelectorAll(".source.extra")) e.remove();
   for (const source of extra) addRow(source);
   shown = new Set(extra.map((x) => x.host));
+  const found = await chrome.storage.local.get(GHHost.sources(s.sources).map((x) => `reApprove@${x.host}`));
   for (const card of document.querySelectorAll(".source")) {
     showTokenBlock(card);
-    checkToken(card);
+    const items = found[`reApprove@${hostOf(card)?.host}`]?.items || [];
+    checkToken(card, items.filter((i) => i.tokenProblem === "blocked").length);
   }
   $("repos").value = Object.entries(s.repoContributors || {}).map(([r, l]) => `${r}: ${l.join(", ")}`).join("\n");
   $("avEnabled").checked = av.enabled;
@@ -280,7 +284,7 @@ async function status() {
 }
 chrome.storage.onChanged.addListener((c) => Object.keys(c).some((k) => k === "notifyLog" || k.startsWith("authored@")) && status());
 
-// Opened from a "add a token" button on a GitHub page (options.html#token=<host>): go to that GitHub's token box.
+// Opened from an "Add a token" or "Check token" button on a GitHub page (options.html#token=<host>): go to that GitHub's token box.
 async function goToToken() {
   const host = GHHost.parse(new URLSearchParams(location.hash.slice(1)).get("token"))?.host;
   const card = host === GHHost.DEFAULT ? $("defaultSource") : [...document.querySelectorAll(".source.extra")].find((r) => r.dataset.host === host);

@@ -541,7 +541,7 @@
     return `${Math.round(s / 86400)}d ago`;
   }
 
-  // Header, token / error notices. Returns false when there is nothing more to show.
+  // Header and the last refresh's error.
   function panelHead(title, data, showAll, repo, extra) {
     const head = el("div", "ghc-tp-head");
     head.append(el("strong", null, showAll ? title : `${title} in ${repo.split("/")[1]}`));
@@ -557,18 +557,12 @@
     if (extra) right.append(" · ", extra);
     head.append(right);
     panel.append(head);
-    if (data?.error === "no-token") {
-      const p = el("p", "ghc-tp-empty", "This tab needs a personal access token. ");
-      p.append(GHC.tokenButton("Add a token"));
-      panel.append(p);
-      return false;
-    }
     if (data?.error) {
       const p = el("p", "ghc-tp-error", `Last refresh failed: ${data.error}`);
-      if (/token/i.test(data.error)) p.append(" ", GHC.tokenButton("Token settings"));
+      const button = GHC.tokenAction(data);
+      if (button) p.append(" ", button);
       panel.append(p);
     }
-    return true;
   }
 
   function row(href, title, isDraft, state, subText, chipList, unreadRow, onClick) {
@@ -613,7 +607,7 @@
       renderCount();
       renderPanel();
     };
-    if (!panelHead(openOnly ? "My threads (open)" : "My threads", threads, showAll, repo, filter)) return;
+    panelHead(openOnly ? "My threads (open)" : "My threads", threads, showAll, repo, filter);
     const items = scopedItems("threads", showAll)
       .map((i) => ({ i, s: status(i) }))
       .sort((a, b) => (b.s.newCount > 0) - (a.s.newCount > 0) || (b.s.open > 0) - (a.s.open > 0) || b.i.updatedAt.localeCompare(a.i.updatedAt));
@@ -640,7 +634,7 @@
   }
 
   function renderReApprove(repo, showAll) {
-    if (!panelHead("Re-review", reApprove, showAll, repo)) return;
+    panelHead("Re-review", reApprove, showAll, repo);
     const items = scopedItems("reapprove", showAll);
     if (!items.length) {
       if (reApprove) panel.append(el("p", "ghc-tp-empty", `No dismissed approvals${showAll ? "" : " in this repo"}: nothing to approve again.`));
@@ -658,11 +652,20 @@
       list.append(row(href, i.title, i.isDraft, "OPEN", `${showAll ? i.repo : ""}#${i.number} · ${i.author}`, chips, true));
     }
     panel.append(list);
-    if (reApprove.needsToken) {
-      const p = el("p", "ghc-tp-hint", "See which files changed since your approval: ");
-      p.append(GHC.tokenButton("Add a token"));
-      panel.append(p);
-    }
+    const note = filesNote(items);
+    if (note) panel.append(note);
+  }
+
+  // Why the files changed since my approval are missing, if the token is the reason: none set, or not working.
+  function filesNote(items) {
+    if (reApprove.tokenAction) return null; // the error above already says so
+    if (reApprove.needsToken) return GHC.tokenNote("See which files changed since your approval:", false);
+    const bad = items.filter((i) => i.tokenProblem);
+    if (!bad.length) return null;
+    const text = bad.some((i) => i.tokenProblem === "refused")
+      ? "GitHub doesn't accept your token (expired or revoked), so the files changed since your approval are missing."
+      : `Your token can't read ${bad.length === 1 ? "one of these PRs" : `${bad.length} of these PRs`}. It may lack the repo scope or need SSO authorization.`;
+    return GHC.tokenNote(text, true);
   }
 
   // ---------- "Authored by me": count of my open PRs, one state each ----------

@@ -25,6 +25,10 @@
 //   prAuthor: "login",   // PR pages are titled like GitHub's, naming the author
 //   merges: [],          // what <pr>/page_data/merge was sent: { pr, body, nonce, contentType }; the PR is then MERGED
 //   dotcom: { me, mine, ... },   // github.com, a world of its own; without it you're signed out there
+//   tokenRefused: true,  // the API turns every token down (401), like an expired or revoked one
+//   ssoBlocked: ["owner/repo#1"], // the token isn't SSO-authorized for these: the search leaves them out, asking is 403
+//   unindexed: ["owner/repo#1"],  // the API's search hasn't caught up on these; the PR itself is read fine
+//   apiDown: true,       // the API answers 500
 // }
 // A merged PR stays in `mine` with state "MERGED" and lagging: true: like GitHub's, the search (and so the PR lists, their
 // counts, the token's search) keeps listing it as open for a while; only the PR's own data says it's merged.
@@ -111,7 +115,7 @@ function graphql(world, { query }) {
   if (query.includes("REVIEW_DISMISSED_EVENT")) {
     return {
       search: {
-        nodes: (world.dismissed || []).map((p) => ({
+        nodes: (world.dismissed || []).filter((p) => ![...(world.ssoBlocked || []), ...(world.unindexed || [])].includes(`${p.repo}#${p.number}`)).map((p) => ({
           id: `pr${p.number}`,
           number: p.number,
           title: p.title,
@@ -163,6 +167,14 @@ export function handle(world, req) {
     return out;
   }
   if (u.origin === API) {
+    if (world.apiDown) return { status: 500, json: { message: "Server Error" } };
+    if (world.tokenRefused) return { status: 401, json: { message: "Bad credentials" } };
+    const one = path.match(/^\/repos\/([^/]+\/[^/]+)\/pulls\/(\d+)$/);
+    if (one) {
+      if (world.ssoBlocked?.includes(`${one[1]}#${one[2]}`)) return { status: 403, json: { message: "Resource protected by organization SAML enforcement." } };
+      const p = allPrs(world).find((x) => x.repo === one[1] && x.number === Number(one[2]));
+      return p ? { json: { number: p.number, head: { sha: p.headSha || "head1" } } } : { status: 404, json: { message: "Not Found" } };
+    }
     if (path === "/user") return { json: { login: world.me } };
     if (path === "/graphql") return { json: { data: graphql(world, JSON.parse(req.body || "{}")) } };
     if (path === "/search/issues") {

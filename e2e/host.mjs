@@ -230,34 +230,138 @@ try {
   delete world.dotcom.pageData;
   await poll();
 
-  console.log("\nWhat needs a token offers to add one");
+  console.log("\nNo token: a quiet hint where something is missing");
   const setToken = (token) => sw.evaluate(async (token) => {
     const { sources } = await chrome.storage.local.get("sources");
     await chrome.storage.local.set({ sources: sources.map((s) => (s.host === "acme.ghe.com" ? { ...s, token } : s)) });
   }, token);
+  // The options pages the buttons open check the token themselves; answered like the worker's requests.
+  const answerUser = (route) =>
+    route.fulfill({
+      status: world.tokenRefused ? 401 : 200,
+      headers: { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-expose-headers": "x-oauth-scopes", "x-oauth-scopes": "read:user, repo" },
+      json: world.tokenRefused ? { message: "Bad credentials" } : { login: "me" },
+    });
+  await ctx.route(`${API}/user`, answerUser);
+  await ctx.route(`${DOTCOM_API}/user`, (route) => route.fulfill({ headers: { "access-control-allow-origin": "*", "access-control-allow-headers": "*" }, json: { login: "octo" } }));
+  const dismissed = (repo, number, title) => ({ repo, number, title, author: "dave", approvedSha: "old1", headSha: "new1", approvedAt: ago(60), dismissedAt: ago(5) });
   await setToken("");
-  world.dismissed = [{ repo: "acme/web", number: 41, title: "Bump SDK", author: "dave", approvedSha: "old1", headSha: "new1", approvedAt: ago(60), dismissedAt: ago(5) }];
+  world.dismissed = [dismissed("acme/web", 41, "Bump SDK")];
   await poll();
   const gh = await ctx.newPage();
-  await gh.goto(`${ACME}/pulls/authored`);
-  await gh.click("[data-ghc-threads='reapprove'] a");
-  await gh.waitForSelector("#ghc-threads-panel .ghc-tp-row");
-  const hint = await gh.locator("#ghc-threads-panel .ghc-tp-hint").innerText({ timeout: 3000 }).catch(() => "");
-  check("without a token, the Re-review panel says how to see the files changed", /files changed/.test(hint) && /Add a token/.test(hint), hint);
+  const openPanel = async () => {
+    await gh.goto(`${ACME}/pulls/authored`);
+    await gh.click("[data-ghc-threads='reapprove'] a");
+    await gh.waitForSelector("#ghc-threads-panel .ghc-tp-row");
+    await gh.waitForTimeout(700);
+  };
+  const note = () =>
+    gh.evaluate(() => {
+      const p = document.querySelector("#ghc-threads-panel .ghc-token-note");
+      return p && { text: p.innerText.replace(/\s+/g, " "), warn: p.classList.contains("ghc-token-warn"), button: p.querySelector("button")?.innerText };
+    });
+  const panelText = () => gh.locator("#ghc-threads-panel").innerText({ timeout: 2000 }).catch(() => "");
+  const barState = async () => {
+    await gh.goto(`${ACME}/pulls/authored`);
+    await gh.waitForTimeout(1200);
+    return gh.evaluate(() => {
+      const b = document.querySelector("#ghc-bar");
+      return b && !b.hidden ? { text: b.innerText.replace(/\s+/g, " "), error: b.classList.contains("ghc-error"), buttons: [...b.querySelectorAll("button.ghc-token")].map((x) => x.innerText) } : null;
+    });
+  };
+  // The options page a button opens, once it has checked the token.
+  const follow = async (selector, shot) => {
+    const [opened] = await Promise.all([ctx.waitForEvent("page"), gh.click(selector)]);
+    await opened.waitForSelector(".source.wanted");
+    for (let i = 0; i < 50 && /^Checking/.test((await opened.textContent(".source.wanted .token-state")) || ""); i++) await opened.waitForTimeout(100);
+    await opened.waitForTimeout(500);
+    const out = { url: opened.url(), focused: await opened.evaluate(() => document.activeElement.matches(".source.extra .token")), state: await opened.textContent(".source.wanted .token-state") };
+    if (shot) await opened.screenshot({ path: path.join(OUT, shot) });
+    return { ...out, page: opened };
+  };
+
+  await openPanel();
+  let n = await note();
+  check("the Re-review panel says how to see the files changed, as a hint and not a warning", n && !n.warn && /files changed/.test(n.text) && n.button === "Add a token", n);
   await gh.screenshot({ path: path.join(OUT, "host-7-add-token.png") });
-  const [opened] = await Promise.all([ctx.waitForEvent("page"), gh.click("#ghc-threads-panel .ghc-token")]);
-  await opened.waitForSelector(".source.wanted");
-  check("its button opens the options at that GitHub's token box", opened.url() === `${optionsUrl}#token=acme.ghe.com` && (await opened.evaluate(() => document.activeElement.matches(".source.extra .token"))), opened.url());
-  await opened.fill(".source.extra .token", "acme-token");
-  await opened.waitForSelector("#status:text('Saved')");
-  await opened.close({ runBeforeUnload: true });
+  let to = await follow("#ghc-threads-panel .ghc-token");
+  check("its button opens the options at that GitHub's token box", to.url === `${optionsUrl}#token=acme.ghe.com` && to.focused, to.url);
+  await to.page.fill(".source.extra .token", "acme-token");
+  await to.page.waitForSelector("#status:text('Saved')");
+  await to.page.close({ runBeforeUnload: true });
   await poll();
   const since = (await stored())["reApprove@acme.ghe.com"]?.items?.[0]?.since;
   check("with the token, the files changed since my approval are known, from GitHub's pages plus the API", since?.files === 1, (await stored())["reApprove@acme.ghe.com"]);
   await gh.waitForTimeout(800);
-  const panel = await gh.locator("#ghc-threads-panel").innerText({ timeout: 2000 }).catch(() => "");
-  check("the panel shows it, and the button is gone", /1 file changed/.test(panel) && !/Add a token/.test(panel), panel);
+  let panel = await panelText();
+  check("the panel shows it, and the note is gone", /1 file changed/.test(panel) && !(await note()), panel);
+  await gh.screenshot({ path: path.join(OUT, "host-8-token-works.png") });
+
+  console.log("\nA token GitHub doesn't accept any more");
+  world.tokenRefused = true;
+  await poll();
+  await openPanel();
+  n = await note();
+  check("a warning says the token isn't accepted, with \"Check token\"", n?.warn && /doesn't accept your token/.test(n.text) && n.button === "Check token", n);
+  check("no red bar: everything else still comes from GitHub's pages", !(await gh.isVisible("#ghc-bar")), await panelText());
+  await gh.screenshot({ path: path.join(OUT, "host-9-token-refused.png") });
+  to = await follow("#ghc-threads-panel .ghc-token", "host-10-options-refused.png");
+  check("\"Check token\" opens the options, which say the same", to.focused && /doesn't accept this token/.test(to.state), to.state);
+  await to.page.close();
+  delete world.tokenRefused;
+
+  console.log("\nA token without single sign-on for one organization");
+  world.dismissed = [dismissed("acme/web", 41, "Bump SDK"), dismissed("acme-secure/vault", 42, "Rotate keys")];
+  world.ssoBlocked = ["acme-secure/vault#42"];
+  await poll();
+  await openPanel();
+  n = await note();
+  panel = await panelText();
+  check("a warning counts the PR the token can't read", n?.warn && /can't read one of these PRs/.test(n.text) && /SSO/.test(n.text) && n.button === "Check token", n);
+  check("the other PR still shows its files", /1 file changed/.test(panel), panel);
+  await gh.screenshot({ path: path.join(OUT, "host-11-token-sso.png") });
+  to = await follow("#ghc-threads-panel .ghc-token", "host-12-options-sso.png");
+  check("the options don't just say \"Works\": they point at single sign-on", /can't read a PR/.test(to.state) && /Configure SSO/.test(to.state), to.state);
+  await to.page.close();
+  delete world.ssoBlocked;
+  world.unindexed = ["acme-secure/vault#42"];
+  await poll();
+  await openPanel();
+  check("a PR the API's search merely hasn't caught up on is no reason to warn", !(await note()), await note());
+  delete world.unindexed;
+
+  console.log("\nGitHub's pages can't be read");
+  world.pageData = false;
+  await setToken("");
+  await poll();
+  let bar = await barState();
+  check("no token: the red bar says a token works as a backup, with \"Add a token\"", bar?.error && /A token works as a backup/.test(bar.text) && JSON.stringify(bar.buttons) === '["Add a token"]', bar);
+  await gh.screenshot({ path: path.join(OUT, "host-13-bar-add-token.png") });
+  await gh.click("[data-ghc-threads='reapprove'] a");
+  await gh.waitForSelector("#ghc-threads-panel .ghc-tp-error");
+  panel = await panelText();
+  check("the panel says it once, with one button and no second note", (await gh.locator("#ghc-threads-panel .ghc-token").count()) === 1 && !(await note()), panel);
+  await gh.screenshot({ path: path.join(OUT, "host-14-panel-error.png") });
+  await setToken("acme-token");
+  world.tokenRefused = true;
+  await poll();
+  bar = await barState();
+  check("a refused token: the bar says it didn't work either, with \"Check token\"", bar?.error && /your token didn't work either/.test(bar.text) && JSON.stringify(bar.buttons) === '["Check token"]', bar);
+  await gh.screenshot({ path: path.join(OUT, "host-15-bar-check-token.png") });
+  to = await follow("#ghc-bar .ghc-token");
+  check("its button opens the options at the token box", to.focused && to.url === `${optionsUrl}#token=acme.ghe.com`, to.url);
+  await to.page.close();
+  delete world.tokenRefused;
+  world.apiDown = true;
+  await poll();
+  bar = await barState();
+  check("an API that is down isn't blamed on the token: no button", bar?.error && /500/.test(bar.text) && bar.buttons.length === 0, bar);
+  delete world.apiDown;
+  delete world.pageData;
+  await poll();
+  check("readable again: the bar is gone", !(await barState()), await barState());
   await gh.close();
+  await ctx.unroute(`${API}/user`, answerUser);
   world.dismissed = [];
   await poll();
 
