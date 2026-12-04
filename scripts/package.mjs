@@ -1,5 +1,5 @@
 // Builds the store uploads from this folder:
-//   dist/chrome/  + dist/chrome-<version>.zip    Chrome Web Store and Edge Add-ons (manifest.json as is)
+//   dist/chrome/  + dist/chrome-<version>.zip    Chrome Web Store and Edge Add-ons (manifest.json minus `key`)
 //   dist/firefox/ + dist/firefox-<version>.zip   addons.mozilla.org (background page instead of a service worker, gecko settings)
 //   dist/firefox-<version>.xpi                   the same zip, for installing it locally
 //
@@ -28,6 +28,9 @@ const variants = {
   chrome: storeManifest,
   firefox: {
     ...storeManifest,
+    // The manifest's long `name` is the Chrome Web Store title (for search). addons.mozilla.org allows at most 50
+    // characters, so Firefox gets the brand name; its listing title is edited in the Developer Hub.
+    name: manifest.short_name,
     // Firefox runs the background as an event page: the files importScripts loads in Chrome come first.
     background: { scripts: backgroundScripts },
     browser_specific_settings: {

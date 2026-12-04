@@ -210,7 +210,7 @@ async function autoviewed() {
   const worlds = [];
   cdp.on("Runtime.executionContextCreated", ({ context }) => worlds.push(context));
   await cdp.send("Runtime.enable");
-  const own = worlds.find((w) => w.auxData?.type === "isolated" && w.name === "Git Your PRs Together");
+  const own = worlds.find((w) => w.auxData?.type === "isolated" && w.name.startsWith("Git Your PRs Together"));
   if (own) {
     await cdp.send("Runtime.evaluate", {
       contextId: own.id,
