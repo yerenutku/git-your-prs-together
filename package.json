@@ -13,6 +13,7 @@
     "e2e:upgrade": "node e2e/upgrade.mjs",
     "stage": "node e2e/stage.mjs",
     "stage:reviewers": "node e2e/stage-reviewers.mjs",
+    "stage:zen": "node e2e/stage-zen.mjs",
     "package": "node scripts/package.mjs",
     "zen": "node scripts/zen.mjs",
     "deploy:local": "node scripts/deploy-local.mjs"
