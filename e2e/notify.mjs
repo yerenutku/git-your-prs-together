@@ -12,7 +12,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { chromium } from "playwright";
-import { EXT, OUT, useHost } from "./config.mjs";
+import { CWS_ID, OUT, storeCopy, useHost } from "./config.mjs";
 import { API, DOTCOM, DOTCOM_API, NO_NETWORK, WEB, fulfill, serve } from "./fake-github.mjs";
 
 const ago = (min) => new Date(Date.now() - min * 60_000).toISOString();
@@ -45,7 +45,7 @@ let world = {
     { repo: "acme/api", number: 21, title: "Rate limit the token endpoint", author: "bob", comments: [], threads: [{ comments: [{ author: ME, at: ago(50) }] }] },
     { repo: "acme/app", number: 22, title: "Update SKILL.md", author: "randy", unsearchable: true, comments: [{ author: "randy", at: ago(30) }], threads: [] },
     // Merged, with a reply I never read: only listed when My threads shows closed PRs too.
-    { repo: "acme/api", number: 23, title: "Old merged change", author: "frank", state: "MERGED", comments: [{ author: ME, at: ago(45) }, { author: "frank", at: ago(40) }], threads: [] },
+    { repo: "acme/api", number: 23, title: "Old merged change", author: "frank", state: "MERGED", comments: [{ author: ME, at: ago(45) }, { author: "frank", at: ago(40), body: "@me merged" }], threads: [] },
   ],
   reRequested: [],
   dismissed: [],
@@ -55,12 +55,14 @@ const theirs = (n) => world.theirs.find((p) => p.number === n);
 
 const server = await serve(() => world);
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), "ghc-notify-"));
+const ext = fs.mkdtempSync(path.join(os.tmpdir(), "ghc-notify-ext-"));
+storeCopy(ext); // as installed from the Chrome Web Store
 const shot = (name) => path.join(OUT, `notify-${mode}-${name}.png`);
 const ctx = await chromium.launchPersistentContext(profile, {
   channel: "chromium",
   headless: process.env.HEADED !== "1",
   viewport: { width: 1280, height: 800 },
-  args: [`--disable-extensions-except=${EXT}`, `--load-extension=${EXT}`, NO_NETWORK],
+  args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`, NO_NETWORK],
 });
 
 // Pages (and the content scripts' own fetches) go to the fake GitHub too.
@@ -160,21 +162,45 @@ try {
   await opened.close();
   await step(
     "4b. I comment on Randy's PR, which GitHub's search doesn't find",
-    () => theirs(22).comments.push({ author: ME, at: ago(0) }), // after I opened it
+    () => theirs(22).comments.push({ author: ME, at: ago(0), body: "Looks good overall.\r\nCould you also **document** the install step?" }), // after I opened it
     (n) => check(4, "my own comment doesn't notify", none(n), n)
   );
   await step(
-    "4c. Randy answers my comment",
-    () => theirs(22).comments.push({ author: "randy", at: ago(0) }),
+    "4c. Randy comments on the PR, not to me",
+    () => theirs(22).comments.push({ author: "randy", at: ago(0), body: "Rebased on main, ready for QA." }),
+    (n) => check(4, "a comment in the conversation that isn't for me doesn't notify", none(n), n)
+  );
+  await step(
+    "4d. Randy quotes my comment and answers",
+    () => theirs(22).comments.push({ author: "randy", at: ago(0), body: "> Could you also **document** the install step?\r\n\r\nDone." }),
     (n) => {
       check(4, "\"randy replied to you\", although search doesn't list the PR", one(n, "randy replied", { context: "acme/app#22" }), n);
       check(4, "the title fits on one line and the body names the PR (\"Update SKILL.md\" + \"app#22\")", fits(n) && n[0]?.message === "Update SKILL.md\napp#22", n);
     }
   );
+  await step(
+    "4e. Olga mentions me there",
+    () => theirs(22).comments.push({ author: "olga", at: ago(0), body: "cc @Me, please have a look" }),
+    (n) => check(4, "\"olga mentioned you\": a mention is for me", one(n, "olga mentioned you", { context: "acme/app#22", url: "issuecomment-" }), n)
+  );
+  const judged = await sw.evaluate(() => {
+    const toMe = addressedTo("some-one", ["Short\n> quoted from olga earlier\nWhy is the cache cleared here? It looks odd."]);
+    const yes = ["@some-one done", "(@Some-One)", "> Why is the cache cleared here?\n\nRace.", "> Short\nok", ">Why is the cache cleared here? It looks odd.\r\nyes"];
+    const no = ["", "LGTM", "@some-one-else done", "@some-one/team", "mail x@some-one", "`@some-one`", "```\n@some-one\n```", "> quoted from olga earlier\nyes", "> odd.\nhm", "> > Why is the cache cleared here?\n> Race.\n\nAgreed", "> @some-one can you check\n\nI will"];
+    const how = [toMe("@some-one done"), toMe("> Why is the cache cleared here?\n\nRace."), toMe("> Why is the cache cleared here?\n\n@some-one a race")].join();
+    return { missed: yes.filter((b) => !toMe(b)), wrong: no.filter(toMe), how };
+  });
+  check(4, "mentions and quotes of me are told apart from other people's", !judged.missed.length && !judged.wrong.length && judged.how === "mention,quote,quote", judged);
   const reread = await ctx.newPage(); // I read Randy's answer
   await reread.goto(`${WEB}/acme/app/pull/22`);
   await reread.waitForTimeout(500);
   await reread.close();
+
+  await step(
+    "4f. Randy comments on the PR once more",
+    () => theirs(22).comments.push({ author: "randy", at: new Date().toISOString(), body: "CI is green again." }),
+    (n) => check(4, "still no notification for a comment that isn't for me", none(n), n)
+  );
 
   await step(
     "5. I answer the comments and my PR becomes ready to merge",
@@ -378,6 +404,7 @@ try {
   const panelText = await page.locator("#ghc-threads-panel").innerText();
   await page.screenshot({ path: shot("2-my-threads") });
   check(10, "the My threads panel lists bob's PR with a new reply", /Rate limit the token endpoint/.test(panelText) && /new repl/.test(panelText), panelText);
+  check(10, "Randy's comment that isn't for me is listed as a new comment, not as a reply", /Update SKILL\.md[\s\S]*1 new comment\b/.test(panelText) && (panelText.match(/new repl/g) || []).length === 1, panelText);
   check(10, "My threads shows open PRs only by default (the merged one is hidden)", !/Old merged change/.test(panelText), panelText);
   await page.click("#ghc-threads-panel .ghc-tp-open-only");
   const allText = await page.locator("#ghc-threads-panel").innerText();
@@ -546,6 +573,54 @@ try {
     await page.keyboard.press("Escape");
     check("10e", "nothing else was merged", world.merges.filter((m) => m.pr !== "acme/app#11").length === 1, world.merges);
     world.mine = world.mine.filter((p) => p.number !== 13 && p.number !== 14);
+
+    console.log("\n10g. Asking for a rating in the store: once, after a merge, when used for a week");
+    const merge = async (n) => {
+      world.mine.push({ repo: "acme/app", number: n, title: `Ready ${n}`, headSha: `r${n}`, checks: "SUCCESS", mergeState: "CLEAN", reviewDecision: "APPROVED", comments: [], threads: [], reviews: [] });
+      await poll();
+      await page.goto(`${WEB}/pulls/authored`);
+      await page.waitForSelector(`main li:has(a[href$='/pull/${n}']) .ghc-merge-btn`, { timeout: 5000 });
+      await openMerge(n);
+      await page.click(`${pop} .ghc-merge-confirm`);
+      await page.waitForSelector(`${pop} .ghc-merge-done`, { timeout: 5000 });
+    };
+    const rating = "#ghc-rate";
+    const asks = () => page.waitForSelector(rating, { timeout: 4500 }).then(() => true, () => false);
+    const asking = () => sw.evaluate(() => chrome.storage.local.get(["usedSince", "rateAsked"]));
+    const since = (days) => sw.evaluate((at) => chrome.storage.local.set({ usedSince: at }), Date.now() - days * 864e5);
+    check("10g", "installing starts the week", Date.now() - (await asking()).usedSince < 10 * 60_000, await asking());
+    await since(6);
+    await merge(16);
+    check("10g", "after 6 days a merge doesn't ask", !(await asks()) && !(await asking()).rateAsked, await asking());
+    await since(8);
+    await merge(17);
+    check("10g", "not while the merge box still says it's merged", !(await page.$(rating)), null);
+    const asked = await asks();
+    const dialog = asked && (await page.evaluate(() => {
+      const d = document.querySelector("#ghc-rate");
+      const a = d.querySelector("a");
+      const r = d.getBoundingClientRect();
+      return { modal: d.matches(":modal"), box: !!document.querySelector("#ghc-merge-pop"), text: d.innerText, href: a.href, target: a.target, rel: a.rel, centred: Math.abs(r.left + r.right - innerWidth) < 20 && Math.abs(r.top + r.bottom - innerHeight) < 20 };
+    }));
+    await page.screenshot({ path: shot("7-rate") });
+    check("10g", "after a week the next merge does, in a dialog in the middle once the merge box has closed", dialog && dialog.modal && dialog.centred && !dialog.box, dialog);
+    check("10g", "its button opens the store's review page in a new tab, without saying which GitHub you came from", dialog && dialog.href === `https://chromewebstore.google.com/detail/${CWS_ID}/reviews` && dialog.target === "_blank" && /noreferrer/.test(dialog.rel) && /Chrome Web Store/.test(dialog.text), dialog);
+    await page.click(`${rating} .ghc-rate-no`).catch(() => {});
+    const gone = await page.waitForSelector(rating, { state: "detached", timeout: 2000 }).then(() => true, () => false);
+    check("10g", "\"No thanks\" closes it", gone, null);
+    await merge(18);
+    check("10g", "it never asks again", !(await asks()), await asking());
+
+    await sw.evaluate(() => chrome.storage.local.remove("rateAsked"));
+    const opts = await ctx.newPage();
+    await opts.goto(`chrome-extension://${extId}/options.html`);
+    const link = opts.locator("#rate a");
+    check("10g", "the options page links to the same review page", (await link.isVisible()) && (await link.getAttribute("href")) === dialog.href, await opts.innerHTML("#rate"));
+    await link.evaluate((a) => (a.addEventListener("click", (e) => e.preventDefault()), a.click())); // no store in this test
+    await opts.waitForTimeout(300);
+    check("10g", "going there from the options counts as asked", !!(await asking()).rateAsked, await asking());
+    await opts.close();
+    world.mine = world.mine.filter((p) => ![16, 17, 18].includes(p.number));
     await poll();
   }
 
@@ -615,5 +690,6 @@ try {
   await ctx.close();
   server.close();
   fs.rmSync(profile, { recursive: true, force: true });
+  fs.rmSync(ext, { recursive: true, force: true });
 }
 }

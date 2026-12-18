@@ -8,6 +8,7 @@
 //                reviews: [{ id, state, author, at, body }] }],            // my open PRs
 //   theirs:   [{ repo, number, title, author, comments: [...], threads: [{ resolved, path, comments: [...] }] }],
 //                                                                         // PRs by others I commented on / reviewed
+//                                                                         // a comment: { author, at, body } (markdown)
 //   reRequested: [{ repo, number, title, author, requestedAt, requestedBy,
 //                   reviewedSha, headSha }],  // reviewedSha != headSha: new commits since my review (the bottom bar)
 //   reviewRequests: [{ repo, number, title, author }],                  // what the "Review requests" tab lists
@@ -54,6 +55,7 @@ const comment = (p, c, where) => ({
   author: user(c.author),
   createdAt: c.at,
   url: `${prUrl(p)}#${where}`,
+  body: c.body || `comment by ${c.author}`, // markdown
   bodyText: c.body || `comment by ${c.author}`,
 });
 const convo = (p) => (p.comments || []).map((c, k) => comment(p, c, `issuecomment-${p.number}${k}`));

@@ -1,6 +1,6 @@
 # Privacy policy: Git Your PRs Together
 
-_Last updated: 3 December 2026_
+_Last updated: 16 December 2026_
 
 Git Your PRs Together is a browser extension that shows the state of your GitHub pull requests and notifies you when it's your turn.
 
@@ -18,7 +18,8 @@ Three features act on GitHub for you, and GitHub saves the result under your acc
 Everything is stored in your browser's extension storage (`chrome.storage.local` / `browser.storage.local`) on your device:
 - your settings, including the optional personal access tokens;
 - the PR data above, which comments and notifications you've already seen, and which re-review reminders you dismissed;
-- the merge method you last used in each repository.
+- the merge method you last used in each repository;
+- when you started using the extension and whether it has asked you for a store rating, so that it asks only once.
 
 Removing the extension deletes all of it.
 
@@ -26,6 +27,7 @@ Removing the extension deletes all of it.
 - It sends its requests to github.com and those addresses (and their API addresses, `api.<address>`). A token is only sent to the address you entered it for, also when the options page checks it as you paste it.
 - The reviewers picker also shows people's avatars, loaded from the image links GitHub provides. On github.com these are on GitHub's image server, `avatars.githubusercontent.com`.
 - It sends **nothing** to the developer or to anyone other than GitHub. There are no analytics, no tracking and no ads.
+- If you click a "Rate" link, the extension's page in your browser's store opens in a new tab. The extension doesn't tell the store anything.
 - It doesn't sell, share or transfer any data, and doesn't use it for anything other than showing you your pull requests.
 
 ## Contact

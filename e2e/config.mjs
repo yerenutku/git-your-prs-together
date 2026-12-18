@@ -25,6 +25,19 @@ export const OUT = path.join(EXT, "e2e", "out");
 const KEY = Buffer.from(JSON.parse(fs.readFileSync(path.join(EXT, "manifest.json"), "utf8")).key, "base64");
 export const EXT_ID = [...crypto.createHash("sha256").update(KEY).digest("hex").slice(0, 32)].map((c) => String.fromCharCode(97 + parseInt(c, 16))).join("");
 
+// The extension's own files, copied to a folder.
+export function copyExtension(to) {
+  for (const f of ["manifest.json", "background.js", "host.js", "session-source.js", "options.html", "options.js", "content", "icons"]) fs.cpSync(path.join(EXT, f), path.join(to, f), { recursive: true });
+}
+// A copy that passes for the one from the Chrome Web Store: only those ask for a rating (content/rate.js knows them by
+// ID), and the store's ID can't be had here, so the copy takes the test one for it.
+export const CWS_ID = "apgdipppmaonkcadndnopffmlaifhiil";
+export function storeCopy(to) {
+  copyExtension(to);
+  const rate = path.join(to, "content", "rate.js");
+  fs.writeFileSync(rate, fs.readFileSync(rate, "utf8").replace(`${CWS_ID}:`, `${EXT_ID}:`));
+}
+
 // Chrome keeps the extension's background worker in the profile's Service Worker cache and can go on running that
 // old copy after background.js changed (the content scripts do load fresh). Clear it before every run.
 export function freshWorker() {

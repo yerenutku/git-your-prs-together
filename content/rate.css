@@ -1,0 +1,29 @@
+/* The one-time "rate it" dialog (rate.js), in GitHub's colours */
+#ghc-rate {
+  box-sizing: border-box;
+  width: min(400px, calc(100vw - 32px));
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--borderColor-default, #d0d7de);
+  border-radius: 12px;
+  background: var(--bgColor-default, #fff);
+  color: var(--fgColor-default, #1f2328);
+  font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.22);
+}
+#ghc-rate::backdrop { background: rgba(31, 35, 40, 0.4); }
+.ghc-rate-body { padding: 20px; }
+.ghc-rate-body h2 { margin: 0 0 8px; font-size: 16px; font-weight: 600; }
+.ghc-rate-body p { margin: 0 0 16px; color: var(--fgColor-muted, #656d76); }
+.ghc-rate-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.ghc-rate-go, .ghc-rate-no {
+  padding: 5px 14px;
+  border: 1px solid var(--borderColor-default, #d0d7de);
+  border-radius: 6px;
+  font: 600 14px/20px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  cursor: pointer;
+}
+#ghc-rate .ghc-rate-go { border-color: var(--button-primary-borderColor-rest, rgba(31, 35, 40, 0.15)); background: var(--button-primary-bgColor-rest, #1f883d); color: var(--button-primary-fgColor-rest, #fff); text-decoration: none; }
+#ghc-rate .ghc-rate-go:hover { background: var(--button-primary-bgColor-hover, #1c8139); }
+.ghc-rate-no { background: var(--button-default-bgColor-rest, #f6f8fa); color: var(--fgColor-default, #1f2328); }
+.ghc-rate-go:focus-visible, .ghc-rate-no:focus-visible { outline: 2px solid var(--focus-outlineColor, #0969da); outline-offset: 2px; }

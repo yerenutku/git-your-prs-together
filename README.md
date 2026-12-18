@@ -64,7 +64,7 @@ Each kind can be switched on or off in the options:
 | **A re-review is needed** | someone asks you to review a PR again ("carol asks for your re-review"), or your approval was dismissed, usually by a new push ("Your approval was dismissed") |
 | **One of my PRs is ready to merge** | GitHub says all merge requirements are met (or, failing that: approved and checks passed) and every comment is answered or resolved. Once per commit. |
 | **One of my PRs needs attention** | someone comments on or reviews your PR ("alice commented on your PR", "bob approved your PR"), or the checks on the latest commit pass |
-| **New message in a thread I'm following** | someone replies after your last comment on a PR you commented on or reviewed ("randy replied to you") |
+| **New message in a thread I'm following** | someone replies to you on a PR you commented on or reviewed ("randy replied to you"): after your last comment in a review thread, or in the PR's conversation with a comment that quotes you. Or someone @mentions you there ("olga mentioned you"). Other comments in the conversation don't notify. |
 
 - Every event notifies once. Turning a kind back on doesn't replay what you missed while it was off.
 - On a first install or an update, older events are recorded silently. Anything from the last 15 minutes still notifies.
@@ -83,12 +83,13 @@ Each kind can be switched on or off in the options:
   - A PR you merge or close leaves the list (and the count) on the next refresh, also while GitHub's own lists still show it as open for a few minutes.
 - **State chips** on your PRs in GitHub's own lists (Authored by me, Inbox, repo PR lists). A PR with unread comments is highlighted in red, one that's ready to merge in green (with its Merge button instead of a label).
 - **Merge button** next to every PR that is ready to merge (never while a comment is unread or unanswered), in the sidebar list and in GitHub's lists. It asks first, in a small box: the merge methods the repo allows (its default chosen, or the one you used last in that repo) and GitHub's commit title, which you can edit. Confirm merges it the way GitHub's own merge button does, with your browser's sign-in. Right before merging it checks again: if new commits came in, or GitHub says it isn't ready any more, nothing is merged and it says why. Repos that merge through a merge queue get a link to the PR instead.
+- **Rating:** after a week, the first merge from the list is followed by a question whether you want to rate the extension in the store. It's asked once; the link stays at the bottom of the options page.
 - The red marks pulse 3 times when a comment is new, then stay still (also on later page loads) until a newer comment arrives.
 - Opening a PR marks its comments as read.
 
 ### "My threads" tab
 Replaces "Assigned to me" in the PR dashboard sidebar.
-- Lists the PRs you commented on or reviewed in the last 3 weeks, with "N new replies", open and resolved threads. A click opens the first new reply.
+- Lists the PRs you commented on or reviewed in the last 3 weeks, with "N new replies", open and resolved threads. Comments in the conversation that don't mention or quote you are listed apart, as "N new comments". A click opens the first new reply.
 - **Grey counter:** the open PRs you take part in. **Blue badge:** how many of them have replies you haven't read.
 - **Open only** by default. "Show closed too" in the panel adds merged and closed PRs (remembered).
 - PRs you open in the browser are also checked directly, because GitHub's `commenter:` search misses some PRs.
@@ -161,6 +162,7 @@ The signed-in scripts (`e2e:check`, `e2e:login`, `e2e:reload`) open github.com u
 | `content/prstate.js` | The state of one of your PRs (shared by the worker and the pages) |
 | `content/pulls.js` / `.css` | PR dashboard: counters, Authored states, My threads, Re-review |
 | `content/merge.js` | The Merge button and its confirm box (styles in `pulls.css`) |
+| `content/rate.js` / `.css` | The one-time question for a store rating after a merge, and the store link on the options page |
 | `content/statusbar.js` / `.css` | The bar at the bottom (re-review, errors) |
 | `content/reviewers.js` / `.css` | Contributor-first reviewer picker |
 | `content/assignee.js` | Assignee picker filter |

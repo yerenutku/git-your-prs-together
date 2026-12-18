@@ -104,7 +104,7 @@
 <label><input id="nAttention" type="checkbox" /> One of my PRs needs attention
   <small>Someone reviewed or commented on your PR, or the checks on its latest commit passed.</small></label>
 <label><input id="nThreads" type="checkbox" /> New message in a thread I'm following
-  <small>A reply after your last comment, in a PR you commented on or reviewed (last 3 weeks).</small></label>
+  <small>A reply after your last comment in a review thread, or a comment in the PR's conversation that mentions or quotes you (last 3 weeks).</small></label>
 <p><button id="testNotify" type="button">Send a test notification</button> <span id="testStatus"></span></p>
 <small>Nothing pops up? In macOS System Settings → Notifications → your browser (e.g. Arc): "Allow notifications" on and the alert style set to Banners or Alerts. With "None" they only land in Notification Center.</small>
 
@@ -113,6 +113,9 @@
 <small>Last notifications sent:</small>
 <ul id="notifyLog"><li><small>none yet</small></li></ul>
 
+<p id="rate" hidden><a target="_blank" rel="noreferrer"></a></p>
+
 <div id="status" role="status"></div>
 <script src="host.js"></script>
+<script src="content/rate.js"></script>
 <script src="options.js"></script>

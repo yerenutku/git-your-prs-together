@@ -209,7 +209,10 @@
         actions.replaceChildren(link("Open the PR"));
         onMerged?.();
         chrome.runtime.sendMessage({ type: "refresh", force: true });
-        setTimeout(() => pop === mine && close(), 2500);
+        setTimeout(() => {
+          if (pop === mine) close();
+          if (!pop) GHRate.ask(); // not over the next merge, if that box is already open
+        }, 2500);
       } catch (e) {
         if (pop !== mine) return;
         status.className = "ghc-merge-status ghc-merge-error";

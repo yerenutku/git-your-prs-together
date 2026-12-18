@@ -10,7 +10,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { chromium } from "playwright";
-import { EXT, EXT_ID, OUT } from "./config.mjs";
+import { copyExtension, EXT, EXT_ID, OUT } from "./config.mjs";
 import { API, DOTCOM, DOTCOM_API, NO_NETWORK, WEB as ACME, fulfill, serve } from "./fake-github.mjs";
 
 const FROM = process.env.FROM || "v0.8.7";
@@ -124,7 +124,7 @@ for (const who of people) {
     // ---- the update: this folder's files, same place, browser started again ----
     fs.rmSync(ext, { recursive: true });
     fs.mkdirSync(ext);
-    for (const f of ["manifest.json", "background.js", "host.js", "session-source.js", "options.html", "options.js", "content", "icons"]) fs.cpSync(path.join(EXT, f), path.join(ext, f), { recursive: true });
+    copyExtension(ext);
     fs.rmSync(path.join(profile, "Default", "Service Worker"), { recursive: true, force: true });
     b = await start();
     const version = await b.sw.evaluate(() => chrome.runtime.getManifest().version);
@@ -144,6 +144,8 @@ for (const who of people) {
     check("the data and what I had read moved under that GitHub", after[key("authored")]?.items?.length === 1 && after[key("threadSeen")]?.["acme/app#11"] === 123 && !!after[key("notifyState")] && !("authored" in after) && !("apiBase" in after), Object.keys(after));
     const again = await b.poll();
     check("nothing is notified a second time", again.length === 0, again);
+    const { usedSince, rateAsked } = await b.stored();
+    check("the week before asking for a rating starts now", Date.now() - usedSince < 60_000 && !rateAsked, { usedSince, rateAsked });
     const registered = await b.sw.evaluate(async () => (await syncPageScripts(), (await chrome.scripting.getRegisteredContentScripts()).map((s) => [[...s.matches].sort(), s.excludeMatches || []])));
     check("the extension runs on github.com and any *.ghe.com, none kept out", JSON.stringify(registered) === JSON.stringify([[["https://*.ghe.com/*", "https://github.com/*"], []]]), registered);
     page = await b.ctx.newPage();

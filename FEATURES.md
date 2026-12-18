@@ -42,7 +42,7 @@ The full list of what the extension does, so that nothing gets forgotten or brok
 | Re-review asked, approval dismissed | `background.js` | notify |
 | My PR ready to merge, once per commit | `background.js`, `content/prstate.js` | notify |
 | Comment or review on my PR, checks passed | `background.js` | notify |
-| Reply in a thread I follow, also on PRs GitHub's `commenter:` search misses | `background.js`, `session-source.js` | notify |
+| Reply to me: any answer after mine in a review thread; in the conversation only a comment that quotes me ("replied to you") or @mentions me ("mentioned you"). Also on PRs GitHub's `commenter:` search misses | `background.js`, `session-source.js` | notify |
 | Each kind on/off; nothing replayed when switched on; bots don't notify; each event once | `background.js` | notify |
 | Several updates on one PR grouped; more than 5 PRs become one summary | `background.js` | **no test** for the summary |
 | Clicking a notification opens the comment, review or changes (only on a listed GitHub) | `background.js` | notify checks the link, **no test** for the click |
@@ -69,6 +69,7 @@ The full list of what the extension does, so that nothing gets forgotten or brok
 | Behaviour | Code | Tested by |
 |---|---|---|
 | "My threads" replaces "Assigned to me": new replies, open and resolved threads, last 3 weeks | `content/pulls.js` | notify |
+| Conversation comments not meant for me: "N new comments", no badge, no notification | `background.js`, `content/pulls.js` | notify |
 | Grey counter (open PRs I take part in), blue badge (with unread replies) | `content/pulls.js` | notify |
 | Open only by default; "Show closed too" is remembered | `content/pulls.js` | notify |
 | On a repo's PR page: that repo, with "All repos" | `content/pulls.js` | pages |
@@ -135,6 +136,17 @@ The prompt sits where the information would be. A token is optional, so none set
 | "Send a test notification" | `options.js` | **no test** |
 | Status per GitHub and the last notifications sent | `options.js` | host (status), **no test** for the log |
 | Opens by itself on install only if the browser hasn't granted a GitHub | `background.js` | host |
+
+## Asking for a rating
+Browsers have no rating dialog or API for extensions: this links to the store's page. Only copies from a store in `STORES` (by extension ID) ask; Edge isn't in it until its listing's address is known. The local Firefox build has the store's ID, so it asks too.
+
+| Behaviour | Code | Tested by |
+|---|---|---|
+| A dialog after a merge from the list, once per browser, from a week after installing (or after updating from before 0.9.12) | `content/rate.js`, `content/merge.js`, `background.js` | notify, upgrade (the week starts) |
+| Not over a merge box that is open | `content/merge.js` | notify (the box of that merge), **no test** for the next one |
+| "Rate this extension" at the bottom of the options page; using it counts as asked | `options.js` | notify |
+| Unpacked copies: no dialog, no link | `content/rate.js` | host (the link) |
+| Firefox: its own listing | `content/rate.js` | **no test** |
 
 ## Development
 | Behaviour | Code | Tested by |

@@ -170,12 +170,12 @@ fragment PR on PullRequest {
   number title url state isDraft updatedAt
   author { login }
   repository { nameWithOwner }
-  comments(last: 30) { nodes { author { login __typename } createdAt url } }
+  comments(last: 30) { nodes { author { login __typename } body createdAt url } }
   reviewThreads(first: 60) {
     nodes {
       isResolved isOutdated path
-      head: comments(first: 1) { nodes { author { login __typename } bodyText createdAt url } }
-      tail: comments(last: 20) { nodes { author { login __typename } createdAt url } }
+      head: comments(first: 1) { nodes { author { login __typename } body bodyText createdAt url } }
+      tail: comments(last: 20) { nodes { author { login __typename } body createdAt url } }
     }
   }
 }`;
@@ -193,8 +193,39 @@ function afterMine(comments, me) {
   return { myLastAt, replies };
 }
 
+// The conversation is one list for everyone, so a comment after mine isn't a reply to me by itself (unlike in a review
+// thread). It is when it quotes something I wrote (GitHub's "Quote reply") or @mentions me. Bodies are markdown.
+// Says how a comment is meant for me: "quote", "mention" (without a quote of mine) or null.
+const plainLine = (l) => l.replace(/[*_`~#]/g, "").replace(/^\s*(?:[-+]|\d+\.)\s+/, "").replace(/\s+/g, " ").trim();
+function addressedTo(me, myBodies) {
+  const mention = new RegExp(`(^|[^\\w@/-])@${me.replace(/[^\w]/g, "\\$&")}(?![\\w/-])`, "i");
+  const isQuote = (l) => /^\s{0,3}>/.test(l);
+  // What I quoted from others isn't mine.
+  const myLines = myBodies.flatMap((b) => b.split(/\r?\n/)).filter((l) => !isQuote(l)).map(plainLine).filter(Boolean);
+  // Part of a line counts too (a selected phrase), unless it's so short that it could be anyone's.
+  const iWrote = (q) => myLines.some((l) => l === q || (q.length >= 12 && l.includes(q)));
+  return (body) => {
+    const lines = body.split(/\r?\n/);
+    const own = lines.filter((l) => !isQuote(l)).join("\n").replace(/```[\s\S]*?(?:```|$)/g, "").replace(/`[^`\n]*`/g, "");
+    // Only the first level: ">> " is what the quoted person had quoted.
+    const quotesMe = lines.some((l) => {
+      const q = plainLine(l.match(/^\s{0,3}>(?!\s*>)(.*)$/)?.[1] || "");
+      return !!q && iWrote(q);
+    });
+    return quotesMe ? "quote" : mention.test(own) ? "mention" : null;
+  };
+}
+
 function summarizePr(pr, me) {
   const convo = afterMine(pr.comments.nodes, me);
+  if (convo) {
+    const all = [...pr.comments.nodes, ...pr.reviewThreads.nodes.flatMap((t) => [...t.head.nodes, ...t.tail.nodes])];
+    const toMe = addressedTo(me, all.filter((c) => c.author?.login === me).map((c) => c.body || ""));
+    const bodies = new Map(pr.comments.nodes.map((c) => [c.url, c.body || ""]));
+    const after = convo.replies.map((r) => ({ ...r, how: toMe(bodies.get(r.url)) }));
+    convo.replies = after.filter((r) => r.how);
+    convo.others = after.filter((r) => !r.how); // shown in My threads, not notified
+  }
   const threads = [];
   for (const t of pr.reviewThreads.nodes) {
     const seen = new Map();
@@ -657,13 +688,14 @@ function collectEvents(s, seenOf) {
     });
   }
 
-  // 3. New replies in threads I'm part of (PRs I commented on or reviewed).
+  // 3. New replies to me, on PRs I commented on or reviewed: in a review thread I'm part of, or in the conversation
+  // when it mentions or quotes me. Other comments there (convo.others) aren't for me.
   for (const i of s.myThreads?.items || []) {
     const seenAt = seenOf(i.key);
     const replies = [...(i.convo?.replies || []), ...i.threads.flatMap((t) => t.replies)];
     for (const r of replies) {
       if (Date.parse(r.at) <= seenAt) continue;
-      out.push({ type: "threads", at: r.at, key: `c:${r.url}`, title: `${r.author} replied to you`, message: body(i), context: ctx(i), url: r.url });
+      out.push({ type: "threads", at: r.at, key: `c:${r.url}`, title: `${r.author} ${r.how === "mention" ? "mentioned" : "replied to"} you`, message: body(i), context: ctx(i), url: r.url });
     }
   }
   return out;
@@ -824,8 +856,8 @@ function addVisited(host) {
 // not be).
 const PAGE_SCRIPTS = {
   id: "pages",
-  js: ["host.js", "content/common.js", "content/brand.js", "content/assignee.js", "content/reviewers.js", "content/autoviewed.js", "content/statusbar.js", "content/prstate.js", "content/merge.js", "content/pulls.js"],
-  css: ["content/statusbar.css", "content/autoviewed.css", "content/pulls.css", "content/reviewers.css", "content/brand.css"],
+  js: ["host.js", "content/common.js", "content/brand.js", "content/assignee.js", "content/reviewers.js", "content/autoviewed.js", "content/statusbar.js", "content/prstate.js", "content/rate.js", "content/merge.js", "content/pulls.js"],
+  css: ["content/statusbar.css", "content/autoviewed.css", "content/pulls.css", "content/reviewers.css", "content/brand.css", "content/rate.css"],
   runAt: "document_idle",
 };
 let pageScriptsChain = Promise.resolve();
@@ -866,6 +898,9 @@ chrome.storage.onChanged.addListener((c, area) => {
 
 chrome.runtime.onInstalled.addListener(async ({ reason }) => {
   chrome.alarms.create("poll", { periodInMinutes: 1 });
+  // When the week before asking for a rating starts (content/rate.js). Updated from before 0.9.12: now.
+  const { usedSince } = await chrome.storage.local.get("usedSince");
+  if (!usedSince) await chrome.storage.local.set({ usedSince: Date.now() });
   await syncPageScripts(true);
   refresh(true);
   // github.com works straight away. Only when the browser doesn't let it read one of the GitHubs (Firefox can ask

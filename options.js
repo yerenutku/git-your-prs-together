@@ -295,3 +295,13 @@ async function goToToken() {
 }
 load().then(goToToken);
 status();
+
+// The listing in the store this copy came from. Who goes there from here isn't asked again after a merge.
+const from = GHRate.store();
+if (from) {
+  const a = $("rate").querySelector("a");
+  a.href = from.url;
+  a.textContent = `Rate this extension on ${from.name} ↗`;
+  a.onclick = () => GHRate.asked();
+  $("rate").hidden = false;
+}

@@ -113,6 +113,7 @@ try {
   check("page scripts are registered for github.com and any *.ghe.com already", JSON.stringify(await registered()) === both, await registered());
   const entry = () => page.evaluate(() => [...document.querySelectorAll(".source.extra")].map((r) => [r.querySelector(".host").value, r.querySelector(".enabled").checked]));
   check("no company entry to fill in", (await entry()).length === 0, await entry());
+  check("no link to a store: this copy isn't from one", !(await page.isVisible("#rate")), null);
   check("its Enabled switch is on", await page.isChecked("#defaultSource .enabled"), null);
   await page.screenshot({ path: path.join(OUT, "host-1-default.png"), fullPage: true });
   console.log("\nVisiting a company GitHub: no address to type");

@@ -124,7 +124,7 @@ async function prParts(x, parts, settings) {
 }
 
 const webUser = (a) => ({ login: a?.login || a?.displayLogin || "ghost", __typename: !a || a.userType === "human" ? "User" : "Bot" });
-const webComment = (c) => ({ createdAt: c.createdAt, url: c.url, bodyText: c.body || "", author: webUser(c.author) });
+const webComment = (c) => ({ createdAt: c.createdAt, url: c.url, body: c.body || "", bodyText: c.body || "", author: webUser(c.author) });
 const webThreads = (d) =>
   (d.threads?.threads || []).map((t) => {
     const cs = (t.commentsData?.comments || []).map(webComment);

@@ -438,6 +438,8 @@
     const convoNew = item.convo ? unread(item, item.convo.replies) : [];
     let newCount = convoNew.length;
     let firstNew = convoNew[0]?.url || null;
+    // Comments in the conversation that aren't meant for me: shown, but not counted as replies.
+    const others = unread(item, item.convo?.others || []);
     let open = 0;
     let resolved = 0;
     for (const t of item.threads) {
@@ -447,7 +449,7 @@
       if (t.resolved) resolved++;
       else open++;
     }
-    return { newCount, firstNew, open, resolved };
+    return { newCount, otherCount: others.length, firstNew: firstNew || others[0]?.url || null, open, resolved };
   }
 
   const DATA = { threads: () => threads, reapprove: () => reApprove };
@@ -621,9 +623,10 @@
     for (const { i, s } of items) {
       const chips = [];
       if (s.newCount) chips.push(["ghc-tp-chip-new", `${s.newCount} new repl${s.newCount === 1 ? "y" : "ies"}`]);
+      if (s.otherCount) chips.push(["ghc-tp-chip-open", `${s.otherCount} new comment${s.otherCount === 1 ? "" : "s"}`, "In the PR's conversation, not a reply to you"]);
       if (s.open) chips.push(["ghc-tp-chip-open", `${s.open} open`]);
       if (s.resolved) chips.push(["ghc-tp-chip-resolved", `✓ ${s.resolved} resolved`]);
-      if (!i.threads.length && !s.newCount) chips.push(["ghc-tp-chip-open", "commented"]);
+      if (!i.threads.length && !s.newCount && !s.otherCount) chips.push(["ghc-tp-chip-open", "commented"]);
       list.append(
         row(s.firstNew || i.url, i.title, i.isDraft, i.state, `${showAll ? i.repo : ""}#${i.number} · ${i.author}`, chips, s.newCount > 0, () =>
           chrome.runtime.sendMessage({ type: "prSeen", key: i.key })

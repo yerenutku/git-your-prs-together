@@ -47,7 +47,7 @@ export default function stageWorld(me) {
         { repo: "acme/shop", number: 22, title: "Cache the user list", author: "erin", comments: [{ author: me, at: ago(90) }], threads: [] },
         { repo: "acme/web", number: 23, title: "New header", author: "frank", isDraft: true, comments: [{ author: me, at: ago(80) }], threads: [] },
         // merged with a reply I haven't read: listed with "Show closed too"
-        { repo: "acme/api", number: 27, title: "Drop the v1 endpoints", author: "frank", state: "MERGED", comments: [{ author: me, at: ago(45) }, { author: "frank", at: ago(40) }], threads: [] },
+        { repo: "acme/api", number: 27, title: "Drop the v1 endpoints", author: "frank", state: "MERGED", comments: [{ author: me, at: ago(45) }, { author: "frank", at: ago(40), body: `@${me} done` }], threads: [] },
       ],
       // Asked to review again; reviewedSha: I reviewed an older commit (the re-review bar on the PR pages)
       reRequested: [
