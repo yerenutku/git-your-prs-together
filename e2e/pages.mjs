@@ -154,7 +154,17 @@ async function autoviewed() {
   };
   let s = await shiftOnTick();
   check("the file being read doesn't move when the one above collapses (and GitHub's own jump to it is undone)", s.collapsed > 250 && Math.abs(s.moved) <= 2 && s.after.y < s.before.y - 250, s);
-  s = await shiftOnTick(() => page.mouse.wheel(0, 150));
+  // The wheel turns after GitHub's jump to the ticked file, a frame later. A frame only shows the sum of all scrolling:
+  // a wheel turn landing in the jump's own frame can't be told apart from it (and a wheel event's deltaY isn't how far
+  // it scrolls, so the difference can't be made up afterwards). That one-frame race made this check fail at random.
+  const afterJump = async () => {
+    await page.waitForFunction((s) => document.querySelector(s).dataset.jumped === "true", card(A), { timeout: 5000, polling: "raf" });
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+  };
+  s = await shiftOnTick(async () => {
+    await afterJump();
+    await page.mouse.wheel(0, 150);
+  });
   check("your own scrolling meanwhile is kept", Math.abs(s.moved + 150) <= 3, s);
   await open();
   await page.click("#ghc-switch");

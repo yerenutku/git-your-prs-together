@@ -506,7 +506,7 @@ ${files.map(card).join("")}
     on ? viewed.add(card.dataset.path) : viewed.delete(card.dataset.path);
     localStorage.setItem(key, JSON.stringify([...viewed]));
     localStorage.setItem("fakeTicks", JSON.stringify([...JSON.parse(localStorage.getItem("fakeTicks") || "[]"), ${JSON.stringify(pr)} + " " + card.dataset.path + (on ? " on" : " off")]));
-    if (on && card.getBoundingClientRect().top < 48) setTimeout(() => card.scrollIntoView(), 30);
+    if (on && card.getBoundingClientRect().top < 48) setTimeout(() => ((card.dataset.jumped = "true"), card.scrollIntoView()), 30);
   };
   for (const card of document.querySelectorAll(".file")) {
     show(card, viewed.has(card.dataset.path));
