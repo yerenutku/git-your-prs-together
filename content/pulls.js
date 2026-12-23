@@ -12,6 +12,7 @@
   let counts = {}; // { query: { count, at } } from the background
   let threads = null; // { items, error, at }
   let reApprove = null; // { items, error, at }: PRs whose approval from me was dismissed
+  let reRequested = null; // { items, at }: PRs I reviewed where I'm asked to review again
   let seen = {}; // { "owner/repo#12": ms }
   let shownMap = {}; // { scope: count the badge last displayed } (persisted, so an increase while away still animates)
   let allRepos = false; // panel toggle on a repo page
@@ -19,12 +20,13 @@
   let authored = null; // { items, total, closed, error, at }: my open PRs (closed: merged or closed, but GitHub still lists them)
   let pulsed = {}; // { "owner/repo#12": url of the newest unread comment the "new comments" marks already pulsed for }
 
-  Promise.all([GHC.store.get(["tabCounts", "myThreads", "reApprove", "threadSeen", "rrShown", "authored", "auPulsed"]), chrome.storage.local.get("threadsOpenOnly")]).then(([s, settings]) => {
+  Promise.all([GHC.store.get(["tabCounts", "myThreads", "reApprove", "reRequested", "threadSeen", "rrShown", "authored", "auPulsed"]), chrome.storage.local.get("threadsOpenOnly")]).then(([s, settings]) => {
     pulsed = s.auPulsed || {};
     openOnly = settings.threadsOpenOnly !== false;
     counts = s.tabCounts || {};
     threads = s.myThreads || null;
     reApprove = s.reApprove || null;
+    reRequested = s.reRequested || null;
     authored = s.authored || null;
     seen = s.threadSeen || {};
     shownMap = s.rrShown && typeof s.rrShown === "object" ? s.rrShown : {};
@@ -35,9 +37,10 @@
     if (c.tabCounts) counts = c.tabCounts.newValue || {};
     if (c.myThreads) threads = c.myThreads.newValue;
     if (c.reApprove) reApprove = c.reApprove.newValue;
+    if (c.reRequested) reRequested = c.reRequested.newValue;
     if (c.threadSeen) seen = c.threadSeen.newValue || {};
     if (c.authored) authored = c.authored.newValue;
-    if (c.tabCounts || c.myThreads || c.reApprove || c.threadSeen || c.authored) apply();
+    if (c.tabCounts || c.myThreads || c.reApprove || c.reRequested || c.threadSeen || c.authored) apply();
   });
 
   // ---------- finding GitHub's tabs (old subnav and the new sidebar) ----------
@@ -294,7 +297,7 @@
   };
   const TABS = {
     threads: { label: "My threads", hash: "#my-threads", tip: "PRs where you commented: new replies, open and resolved threads" },
-    reapprove: { label: "Re-review", hash: "#re-review", tip: "PRs you approved whose approval was dismissed (e.g. by a new push): approve again" },
+    reapprove: { label: "Re-review", hash: "#re-review", tip: "PRs to look at again: you're asked to review again, or your approval was dismissed (e.g. by a new push)" },
   };
   const tabs = {}; // kind -> { host, link } (host: the cloned <li> in the sidebar, or the link itself in the old subnav)
 
@@ -366,7 +369,7 @@
     }
   }
 
-  // Compact list of the PRs to approve again, right under the "Re-review" tab (sidebar layout only).
+  // Compact list of the PRs to review again, right under the "Re-review" tab (sidebar layout only).
   const SIDE_MAX = 8;
   let sideList = null;
 
@@ -382,6 +385,18 @@
     const more = since.files > since.paths.length ? `\n…and ${since.files - since.paths.length} more` : "";
     return `${head}${approx}\n\n${since.paths.join("\n")}${more}`;
   }
+  // Re-review: the PRs I'm asked to review again and those whose approval from me was dismissed, one row per PR, newest
+  // first. The same PRs the "asks for your re-review" and "Your approval was dismissed" notifications are about.
+  function reviewAgain() {
+    if (!reApprove && !reRequested) return null;
+    const byKey = new Map();
+    for (const i of reApprove?.items || []) byKey.set(i.key, { ...i, dismissed: true });
+    for (const i of reRequested?.items || []) byKey.set(i.key, { ...i, ...byKey.get(i.key), requested: true, requestedAt: i.requestedAt, requestedBy: i.requestedBy });
+    const when = (i) => Date.parse(i.requestedAt || i.dismissedAt || i.updatedAt || "") || 0;
+    const items = [...byKey.values()].sort((a, b) => when(b) - when(a));
+    // The token's refresh writes reRequested without an error of its own: errors and token notes come from reApprove.
+    return { ...(reRequested || {}), ...(reApprove || {}), items, at: Math.min(reApprove?.at || Infinity, reRequested?.at || Infinity) };
+  }
   const sinceHref = (i) => (i.approvedSha && i.headSha ? `${i.url}/files/${i.approvedSha}..${i.headSha}` : `${i.url}/files`);
 
   function renderSideList() {
@@ -392,7 +407,7 @@
       sideList = null;
       return;
     }
-    const sig = JSON.stringify(items.map((i) => [i.key, i.title, i.since?.files, i.since?.approx, i.headSha]));
+    const sig = JSON.stringify(items.map((i) => [i.key, i.title, i.since?.files, i.since?.approx, i.headSha, i.requested, i.dismissed]));
     if (sideList?.isConnected && sideList.previousElementSibling === host && sideList.dataset.sig === sig) return;
     sideList?.remove();
     sideList = document.createElement("li");
@@ -400,14 +415,14 @@
     sideList.setAttribute("data-ghc-threads", "reapprove-list");
     sideList.dataset.sig = sig;
     const ul = el("ul", "ghc-side-list");
-    ul.setAttribute("aria-label", "PRs to approve again");
+    ul.setAttribute("aria-label", "PRs to review again");
     for (const i of items.slice(0, SIDE_MAX)) {
       const a = el("a", "ghc-side-row");
       a.href = GHC.safeUrl(sinceHref(i));
       a.title = `${i.repo}#${i.number} ${i.title}\nby ${i.author}`;
       const meta = el("span", "ghc-side-meta");
       meta.append(el("span", "ghc-side-num", `#${i.number}`));
-      const label = filesLabel(i.since);
+      const label = i.dismissed ? filesLabel(i.since) : "asked again";
       if (label) {
         const l = el("span", "ghc-side-label", label);
         l.title = filesTip(i.since);
@@ -452,7 +467,7 @@
     return { newCount, otherCount: others.length, firstNew: firstNew || others[0]?.url || null, open, resolved };
   }
 
-  const DATA = { threads: () => threads, reapprove: () => reApprove };
+  const DATA = { threads: () => threads, reapprove: reviewAgain };
   const isOpen = (i) => (i.state || "OPEN") === "OPEN";
   const scopedItems = (kind, all) =>
     (DATA[kind]()?.items || []).filter((i) => (all || inScope(i.repo)) && (kind !== "threads" || !openOnly || isOpen(i)));
@@ -476,7 +491,7 @@
   function renderCount() {
     renderOpenCount();
     setCount("threads", scopedItems("threads", false).filter((i) => status(i).newCount > 0).length, "with new replies");
-    setCount("reapprove", scopedItems("reapprove", false).length, "to approve again");
+    setCount("reapprove", scopedItems("reapprove", false).length, "to review again");
   }
 
   // ---------- panel ----------
@@ -637,10 +652,11 @@
   }
 
   function renderReApprove(repo, showAll) {
-    panelHead("Re-review", reApprove, showAll, repo);
+    const data = reviewAgain();
+    panelHead("Re-review", data, showAll, repo);
     const items = scopedItems("reapprove", showAll);
     if (!items.length) {
-      if (reApprove) panel.append(el("p", "ghc-tp-empty", `No dismissed approvals${showAll ? "" : " in this repo"}: nothing to approve again.`));
+      if (data) panel.append(el("p", "ghc-tp-empty", `Nothing to review again${showAll ? "" : " in this repo"}: no re-review requests or dismissed approvals.`));
       return;
     }
     const list = el("ul", "ghc-tp-list");
@@ -649,18 +665,24 @@
       const href = sinceHref(i);
       const when = i.dismissedAt ? ` ${ago(Date.parse(i.dismissedAt))}` : "";
       const who = i.dismissedBy && i.dismissedBy !== i.author ? ` by ${i.dismissedBy}` : "";
-      const chips = [["ghc-tp-chip-new", `approval dismissed${when}`, `You approved ${i.approvedSha?.slice(0, 7) || ""} ${i.approvedAt ? ago(Date.parse(i.approvedAt)) : ""}; dismissed${who}${when}`]];
+      const chips = [];
+      if (i.requested) {
+        const asked = i.requestedAt ? ` ${ago(Date.parse(i.requestedAt))}` : "";
+        chips.push(["ghc-tp-chip-new", `asked again${asked}`, `${i.requestedBy || i.author} asked you to review again${asked}`]);
+      }
+      if (i.dismissed) chips.push(["ghc-tp-chip-new", `approval dismissed${when}`, `You approved ${i.approvedSha?.slice(0, 7) || ""} ${i.approvedAt ? ago(Date.parse(i.approvedAt)) : ""}; dismissed${who}${when}`]);
       const label = filesLabel(i.since);
       if (label) chips.unshift(["ghc-tp-chip-open", label, filesTip(i.since)]);
       list.append(row(href, i.title, i.isDraft, "OPEN", `${showAll ? i.repo : ""}#${i.number} · ${i.author}`, chips, true));
     }
     panel.append(list);
-    const note = filesNote(items);
+    const note = filesNote(items.filter((i) => i.dismissed));
     if (note) panel.append(note);
   }
 
   // Why the files changed since my approval are missing, if the token is the reason: none set, or not working.
   function filesNote(items) {
+    if (!items.length || !reApprove) return null;
     if (reApprove.tokenAction) return null; // the error above already says so
     if (reApprove.needsToken) return GHC.tokenNote("See which files changed since your approval:", false);
     const bad = items.filter((i) => i.tokenProblem);

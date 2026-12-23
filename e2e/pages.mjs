@@ -553,6 +553,8 @@ async function repo() {
     { repo: "acme/app", number: 71, title: "Approved app change", author: "dave", approvedSha: "old1", headSha: "new1", approvedAt: ago(60), dismissedAt: ago(10) },
     { repo: "acme/api", number: 72, title: "Approved api change", author: "dave", approvedSha: "old2", headSha: "new2", approvedAt: ago(60), dismissedAt: ago(9) },
   ];
+  // Reviewed, and asked to review again: listed in Re-review too (the "asks for your re-review" notification's PR).
+  world.reRequested = [{ repo: "acme/app", number: 73, title: "Asked again app change", author: "erin", requestedAt: ago(5), requestedBy: "erin" }];
   await sw.evaluate(() => chrome.storage.local.remove(["threadSeen@acme.ghe.com"]));
   await poll();
   const page = await ctx.newPage();
@@ -574,6 +576,7 @@ async function repo() {
         head: p.querySelector(".ghc-tp-head strong").textContent,
         toggle: p.querySelector(".ghc-tp-toggle:not(.ghc-tp-open-only)")?.textContent ?? null,
         rows: [...p.querySelectorAll(".ghc-tp-row .ghc-tp-title")].map((e) => e.textContent).sort(),
+        chips: [...p.querySelectorAll(".ghc-tp-row")].map((r) => `${r.querySelector(".ghc-tp-title").textContent}: ${[...r.querySelectorAll(".ghc-tp-chip")].map((c) => c.textContent).join(", ")}`).sort(),
         where: [...p.querySelectorAll(".ghc-tp-repo")].map((e) => e.textContent.split(" · ")[0]).sort(),
         empty: p.querySelector(".ghc-tp-empty")?.textContent ?? null,
       };
@@ -591,8 +594,8 @@ async function repo() {
 
   await go("/acme/app/pulls");
   let t = await tabs();
-  check("the tab counts are about this repo", t.open === "1" && t.unread === "1" && t.reReview === "1", t);
-  check("the lists under the tabs too: my PRs and the ones to approve again", same(t.authored, ["My app change"]) && same(t.reList, ["Approved app change"]), t);
+  check("the tab counts are about this repo", t.open === "1" && t.unread === "1" && t.reReview === "2", t);
+  check("the lists under the tabs too: my PRs and the ones to review again", same(t.authored, ["My app change"]) && same(t.reList, ["Approved app change", "Asked again app change"]), t);
   await openPanel("threads");
   let p = await panel();
   check("My threads lists this repo's only, says so, and offers \"All repos\"", p.head === "My threads (open) in app" && same(p.rows, ["Their app change"]) && same(p.where, ["#61"]) && p.toggle === "All repos", p);
@@ -605,10 +608,12 @@ async function repo() {
   check("\"This repo\" goes back", p.head === "My threads (open) in app" && same(p.rows, ["Their app change"]), p);
   await openPanel("reapprove");
   p = await panel();
-  check("Re-review lists this repo's only", p.head === "Re-review in app" && same(p.rows, ["Approved app change"]) && p.toggle === "All repos", p);
+  check("Re-review lists this repo's only", p.head === "Re-review in app" && same(p.rows, ["Approved app change", "Asked again app change"]) && p.toggle === "All repos", p);
+  check("…saying why each is there: asked again, or approval dismissed", p.chips.some((c) => /^Asked again app change: asked again 5m ago$/.test(c)) && p.chips.some((c) => /^Approved app change: .*approval dismissed/.test(c)), p.chips);
+  await page.screenshot({ path: shot("7-repo-rereview") });
   await toggle();
   p = await panel();
-  check("…and every repo with \"All repos\"", p.head === "Re-review" && same(p.rows, ["Approved api change", "Approved app change"]), p);
+  check("…and every repo with \"All repos\"", p.head === "Re-review" && same(p.rows, ["Approved api change", "Approved app change", "Asked again app change"]), p);
 
   await go("/acme/other/pulls");
   await openPanel("threads");
@@ -619,11 +624,12 @@ async function repo() {
   t = await tabs();
   await openPanel("threads");
   p = await panel();
-  check("the overall PR page counts and lists every repo, with no toggle", t.open === "2" && t.unread === "2" && t.reReview === "2" && t.authored.length === 2 && p.rows.length === 2 && p.toggle === null, { t, p });
+  check("the overall PR page counts and lists every repo, with no toggle", t.open === "2" && t.unread === "2" && t.reReview === "3" && t.authored.length === 2 && p.rows.length === 2 && p.toggle === null, { t, p });
   await page.close();
   world.mine = [];
   world.theirs = [];
   world.dismissed = [];
+  world.reRequested = [];
 }
 
 // ---------- run ----------

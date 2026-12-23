@@ -319,7 +319,8 @@ try {
   check(10, "the Authored count is red (something waits for me)", m.authoredHot, m);
   check(10, "\"My threads\" shows 1 PR with new replies", m.threadsCount === "1", m);
   check(10, "\"My threads\" counts the open PRs I take part in (2: bob's and Randy's, not the merged one)", m.threadsOpen === "2", m);
-  check(10, "\"Re-review\" shows 1 PR to approve again", m.reReviewCount === "1", m);
+  // carol's two re-review requests (steps 7 and 9d) and the dismissed approval (step 8): what the notifications were about.
+  check(10, "\"Re-review\" counts the 2 PRs I'm asked to review again and the 1 dismissed approval", m.reReviewCount === "3", m);
   // The "new comments" marks pulse a few times, then stay still, also after a reload.
   const anims = () =>
     page.evaluate(() =>

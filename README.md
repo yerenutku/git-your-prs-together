@@ -96,6 +96,7 @@ Replaces "Assigned to me" in the PR dashboard sidebar.
 - On a repo's PR page it shows that repo; "All repos" switches to everything.
 
 ### "Re-review" tab
+- PRs you reviewed where you're asked to review again ("asked again"), the same ones as the "asks for your re-review" notification.
 - PRs whose approval from you was dismissed, usually by a new push. Listed in the panel and under the tab, with how many files changed since your approval (with a token: without one the panel has an **Add a token** button, and with one that doesn't work a **Check token** button, both taking you to the right box).
 - Opens straight to "changes since my approval" when the approved commit is known (token), else to Files changed.
 

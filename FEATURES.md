@@ -73,7 +73,7 @@ The full list of what the extension does, so that nothing gets forgotten or brok
 | Grey counter (open PRs I take part in), blue badge (with unread replies) | `content/pulls.js` | notify |
 | Open only by default; "Show closed too" is remembered | `content/pulls.js` | notify |
 | On a repo's PR page: that repo, with "All repos" | `content/pulls.js` | pages |
-| "Re-review": PRs whose approval was dismissed, tab list and panel | `content/pulls.js` | notify (count only) |
+| "Re-review": PRs I'm asked to review again ("asked again") and PRs whose approval was dismissed, one row per PR, tab list and panel | `content/pulls.js` | notify (count), pages (lists and panel) |
 | Files changed since my approval, and opening that comparison (**needs a token**) | `background.js` | host, notify (the notification's link) |
 | Bottom bar: reviewed PRs with new commits; × hides until the next push, in every tab | `content/statusbar.js` | pages (not the token path) |
 | Counter on "Review requests", with a +N / −N bubble; needs no token | `content/pulls.js` | pages |
