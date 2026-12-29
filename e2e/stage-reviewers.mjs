@@ -7,7 +7,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { chromium } from "playwright";
-import { EXT, OUT, useHost } from "./config.mjs";
+import { EXT, OUT, useHost, extensionWorker } from "./config.mjs";
 import { API, NO_NETWORK, WEB, fulfill, serve } from "./fake-github.mjs";
 import { reviewersWorld } from "./stage-world.mjs";
 
@@ -31,7 +31,7 @@ const ctx = await chromium.launchPersistentContext(profile, {
 });
 await ctx.route(`${WEB}/**`, (route) => fulfill(route, world));
 try {
-  const sw = ctx.serviceWorkers()[0] || (await ctx.waitForEvent("serviceworker", { timeout: 15000 }));
+  const sw = await extensionWorker(ctx);
   // The extension's background asks the fake too (else it reports that GitHub can't be read).
   await sw.evaluate(
     ({ port, hosts }) => {

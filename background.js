@@ -945,6 +945,16 @@ chrome.runtime.onMessage.addListener((msg, sender, send) => {
     chrome.tabs.create({ url: `${chrome.runtime.getURL("options.html")}#token=${host}` }).then(() => send(true));
     return true;
   }
+  // The gear in the header's name pill: the options page. runtime.openOptionsPage opens it in a tab, or brings back
+  // the one already open, in Chrome, Edge and Firefox (options_ui.open_in_tab); a browser that refuses it
+  // (some Chromium forks) gets a new tab instead.
+  if (msg.type === "openSettings") {
+    Promise.resolve()
+      .then(() => chrome.runtime.openOptionsPage())
+      .catch(() => chrome.tabs.create({ url: chrome.runtime.getURL("options.html") }))
+      .then(() => send(true), () => send(false));
+    return true;
+  }
   // The count through the API, for when a page can't count it itself. Only possible with a token: say so if not.
   if (msg.type === "watchCount" && host) {
     getSources().then(async (sources) => {

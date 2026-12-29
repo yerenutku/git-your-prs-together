@@ -12,7 +12,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { chromium } from "playwright";
-import { CWS_ID, OUT, storeCopy, useHost } from "./config.mjs";
+import { CWS_ID, OUT, storeCopy, useHost, extensionWorker } from "./config.mjs";
 import { API, DOTCOM, DOTCOM_API, NO_NETWORK, WEB, fulfill, serve } from "./fake-github.mjs";
 
 const ago = (min) => new Date(Date.now() - min * 60_000).toISOString();
@@ -75,7 +75,7 @@ for (const origin of [WEB, DOTCOM]) {
 }
 
 try {
-  const sw = ctx.serviceWorkers()[0] || (await ctx.waitForEvent("serviceworker", { timeout: 15000 }));
+  const sw = await extensionWorker(ctx);
   const extId = new URL(sw.url()).host;
 
   // In the service worker: GitHub calls go to the fake server, notifications are recorded instead of shown,
@@ -398,6 +398,41 @@ try {
   await page.waitForTimeout(2200);
   const rest = await fanSpeed();
   check(10, "on hover the fan winds up from slow to fast, and slows to a stop when the mouse leaves", hoverStart < 450 && hoverFull > 600 && left > 0 && left < hoverFull && rest === 0, { hoverStart, hoverFull, left, rest });
+
+  // The gear in the pill opens the options page. The mouse goes there the way a person's does: down from the fan,
+  // across the gap above the pill, then along it.
+  const centre = (sel) => page.locator(sel).evaluate((e) => { const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; });
+  const fanAt = await centre("header .gypt-sticker");
+  await page.mouse.move(fanAt.x, fanAt.y);
+  await page.waitForTimeout(250);
+  const gearAt = await centre("header .gypt-settings");
+  await page.mouse.move(fanAt.x, gearAt.y, { steps: 12 });
+  await page.mouse.move(gearAt.x, gearAt.y, { steps: 20 });
+  await page.waitForTimeout(400);
+  const onGear = await page.evaluate(() => ({
+    pill: getComputedStyle(document.querySelector("header .gypt-name")).visibility,
+    hit: ((r) => !!document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.closest(".gypt-settings"))(document.querySelector("header .gypt-settings").getBoundingClientRect()),
+    label: document.querySelector("header .gypt-settings").getAttribute("aria-label"),
+    text: document.querySelector("header .gypt-sticker").textContent,
+  }));
+  await page.screenshot({ path: shot("1c-settings-gear") });
+  check(10, "the pill stays open while the mouse goes from the fan to its gear button, which is labelled and adds no text", onGear.pill === "visible" && onGear.hit && onGear.label === "Git Your PRs Together settings" && onGear.text === "Git Your PRs Together", onGear);
+  const optionsUrl = `chrome-extension://${extId}/options.html`;
+  const settingsTab = await Promise.all([ctx.waitForEvent("page", { timeout: 5000 }), page.mouse.click(gearAt.x, gearAt.y)]).then(([p]) => p, () => null);
+  await settingsTab?.waitForLoadState();
+  await settingsTab?.waitForSelector("#defaultSource").catch(() => {});
+  if (settingsTab) await settingsTab.screenshot({ path: shot("1d-settings-opened") });
+  // a second click brings that tab back rather than opening another
+  const tabsBefore = ctx.pages().filter((p) => p.url().startsWith(optionsUrl)).length;
+  await page.bringToFront();
+  await page.hover("header .gypt-sticker");
+  await page.click("header .gypt-settings");
+  await page.waitForTimeout(1000);
+  const tabsAfter = ctx.pages().filter((p) => p.url().startsWith(optionsUrl)).length;
+  check(10, "clicking the gear opens the options page, and clicking it again brings that tab back instead of a second one", settingsTab?.url().startsWith(optionsUrl) && tabsBefore === 1 && tabsAfter === 1, { url: settingsTab?.url(), tabsBefore, tabsAfter });
+  await settingsTab?.close();
+  await page.bringToFront();
+  await page.mouse.move(700, 500);
 
 
   await page.click("[data-ghc-threads='threads'] a, [data-ghc-threads='threads']");

@@ -7,7 +7,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { chromium } from "playwright";
-import { EXT, HOST, OUT, PROFILE, freshWorker, useHost } from "./config.mjs";
+import { EXT, HOST, OUT, PROFILE, freshWorker, useHost, extensionWorker } from "./config.mjs";
 
 const targets = process.argv.slice(2);
 const urls = (targets.length ? targets : ["/pulls/authored"]).map((u) => (u.startsWith("http") ? u : HOST + u));
@@ -36,7 +36,7 @@ const ctx = await chromium.launchPersistentContext(PROFILE, {
 
 const report = { extension: null, pages: [] };
 try {
-  const sw = ctx.serviceWorkers()[0] || (await ctx.waitForEvent("serviceworker", { timeout: 15000 }));
+  const sw = await extensionWorker(ctx);
   await useHost(sw, HOST);
   report.extension = await sw.evaluate(async () => {
     const s = await chrome.storage.local.get(null);

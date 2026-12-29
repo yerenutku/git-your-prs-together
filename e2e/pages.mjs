@@ -12,7 +12,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { chromium } from "playwright";
-import { EXT, OUT, useHost } from "./config.mjs";
+import { EXT, OUT, useHost, extensionWorker } from "./config.mjs";
 import { API, DOTCOM, DOTCOM_API, NO_NETWORK, WEB, diffId, fulfill, serve } from "./fake-github.mjs";
 
 const ago = (min) => new Date(Date.now() - min * 60_000).toISOString();
@@ -637,7 +637,7 @@ async function repo() {
 const SECTIONS = { autoviewed, bar, counter, repo };
 const wanted = process.argv.slice(2).length ? process.argv.slice(2) : Object.keys(SECTIONS);
 try {
-  sw = ctx.serviceWorkers()[0] || (await ctx.waitForEvent("serviceworker", { timeout: 15000 }));
+  sw = await extensionWorker(ctx);
   extId = new URL(sw.url()).host;
   // In the service worker: GitHub calls go to the fake server, notifications are swallowed, no background polling.
   await sw.evaluate(

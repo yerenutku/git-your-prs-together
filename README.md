@@ -38,7 +38,7 @@ Not affiliated with or endorsed by GitHub.
 [FEATURES.md](FEATURES.md) is the full list, behaviour by behaviour.
 
 ### The poop and the fan
-When a page loads, a little poop flies in from the left to a fan beside GitHub's logo in the header, which winds up as it arrives and then slows to a stop, so you can see at a glance that the extension is running. Hover over it to spin the fan again and see the "Git Your PRs Together" pill with the version.
+When a page loads, a little poop flies in from the left to a fan beside GitHub's logo in the header, which winds up as it arrives and then slows to a stop, so you can see at a glance that the extension is running. Hover over it to spin the fan again and see the "Git Your PRs Together" pill with the version. The gear at the end of the pill opens the settings.
 
 ### Several GitHubs at once
 - **Nothing to type in.** github.com is there from the start, and a company GitHub Enterprise Cloud address (`yourcompany.ghe.com`) joins the first time you open it signed in. You can also add one by hand on the options page.
@@ -168,7 +168,7 @@ The signed-in scripts (`e2e:check`, `e2e:login`, `e2e:reload`) open github.com u
 | `content/reviewers.js` / `.css` | Contributor-first reviewer picker |
 | `content/assignee.js` | Assignee picker filter |
 | `content/autoviewed.js` / `.css` | Auto-mark files as Viewed |
-| `content/brand.js` / `.css` | The poop, fan and name pill next to GitHub's logo |
+| `content/brand.js` / `.css` | The poop, fan and name pill (with the settings gear) next to GitHub's logo |
 | `options.html` / `options.js` | Options and status page |
 | `e2e/` | Playwright tests and the fake GitHub |
 | `scripts/package.mjs` | Builds the per-browser store zips |

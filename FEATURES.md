@@ -15,6 +15,7 @@ The full list of what the extension does, so that nothing gets forgotten or brok
 | Poop and fan beside GitHub's logo, same size, level with it, outside its link | `content/brand.js` | notify |
 | The poop flies in once per page load; the fan winds up and slows to a stop | `content/brand.js` | notify |
 | Hover: fan spins again, "Git Your PRs Together" pill with the version | `content/brand.js` | notify |
+| The pill has a gear that opens the options page (or brings back the open one); the pill stays open on the way to it | `content/brand.js`, `background.js` | notify (Chromium); **no test** in Firefox |
 
 ## Several GitHubs
 | Behaviour | Code | Tested by |

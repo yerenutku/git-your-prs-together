@@ -1,6 +1,6 @@
 // Beside GitHub's logo in the header: a poop flying into a fan (the extension is on). Hovering it shows the
-// "Git Your PRs Together" pill with the version. The drawings are in brand.css, which also paints the fan
-// until this runs; then the poop flies in.
+// "Git Your PRs Together" pill with the version and a gear that opens the settings. The drawings are in brand.css,
+// which also paints the fan until this runs; then the poop flies in.
 (() => {
   const VERSION = chrome.runtime.getManifest().version; // read once: chrome.* throws after an extension reload
   const LOGO = "header svg.octicon-mark-github, .AppHeader svg.octicon-mark-github, .Header svg.octicon-mark-github";
@@ -42,6 +42,14 @@
   }
   // on the document: it also works for a header GitHub restored from its cache (a copy has no listeners of its own)
   document.addEventListener("pointerover", (e) => GHC.alive() && e.target.closest?.(".gypt-sticker") && spin());
+  // The gear in the pill: the options page. Only the background can open it (content scripts have no
+  // runtime.openOptionsPage in any browser).
+  document.addEventListener("click", (e) => {
+    if (!GHC.alive() || !e.target.closest?.(".gypt-settings")) return;
+    e.preventDefault();
+    e.stopPropagation();
+    chrome.runtime.sendMessage({ type: "openSettings" }).catch(() => {});
+  });
 
   let flown = false; // the poop flies in once per page load, not each time GitHub redraws its header
 
@@ -71,10 +79,16 @@
     const svg = document.querySelector(LOGO);
     const home = svg?.closest("a") || svg?.parentElement;
     if (!home || home.parentElement.querySelector(":scope > .gypt-sticker")) return;
-    const name = el("gypt-name", "Git Your ", el("gypt-prs", "PRs"), " Together");
-    name.dataset.version = VERSION;
+    const version = el("gypt-version");
+    version.dataset.version = VERSION; // drawn by CSS, so the pill's text stays the name
+    const gear = document.createElement("button");
+    gear.type = "button";
+    gear.className = "gypt-settings";
+    gear.title = "Settings";
+    gear.setAttribute("aria-label", "Git Your PRs Together settings");
+    const name = el("gypt-name", "Git Your ", el("gypt-prs", "PRs"), " Together", version, gear);
     const tag = el("gypt-sticker", el("gypt-poop"), el("gypt-fan", el("gypt-blades")), name);
-    tag.setAttribute("aria-hidden", "true");
+    for (const e of tag.querySelectorAll(".gypt-poop, .gypt-fan")) e.setAttribute("aria-hidden", "true"); // the gear stays reachable
     home.after(tag); // beside the link, not in it: no "Homepage" tooltip over the drawing
     if (!flown) fly(tag);
   }

@@ -19,7 +19,7 @@ import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
-import { EXT, OUT } from "./config.mjs";
+import { EXT, OUT, extensionWorker } from "./config.mjs";
 import { serve } from "./fake-github.mjs";
 import stageWorld from "./stage-world.mjs";
 
@@ -139,7 +139,7 @@ if (check) {
     args: [`--disable-extensions-except=${BUILD}`, `--load-extension=${BUILD}`],
   });
   try {
-    const sw = ctx.serviceWorkers()[0] || (await ctx.waitForEvent("serviceworker", { timeout: 15000 }));
+    const sw = await extensionWorker(ctx);
     const page = ctx.pages()[0] || (await ctx.newPage());
     let staged = 0;
     for (let i = 0; i < 30 && !staged; i++) {

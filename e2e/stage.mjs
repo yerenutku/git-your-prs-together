@@ -18,7 +18,7 @@ import os from "node:os";
 import path from "node:path";
 import readline from "node:readline";
 import { chromium } from "playwright";
-import { EXT, OUT, useHost } from "./config.mjs";
+import { EXT, OUT, useHost, extensionWorker } from "./config.mjs";
 import { serve } from "./fake-github.mjs";
 import stageWorld from "./stage-world.mjs";
 
@@ -54,7 +54,7 @@ const ctx = await chromium.launchPersistentContext(PROFILE, {
 let server = null;
 let guard = null;
 try {
-  const firstSw = ctx.serviceWorkers()[0] || (await ctx.waitForEvent("serviceworker", { timeout: 15000 }));
+  const firstSw = await extensionWorker(ctx);
   const extId = new URL(firstSw.url()).host;
 
   // Who's signed in to github.com in this profile (asked in the window on the first run).

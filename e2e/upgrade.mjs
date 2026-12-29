@@ -10,7 +10,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { chromium } from "playwright";
-import { copyExtension, EXT, EXT_ID, OUT } from "./config.mjs";
+import { copyExtension, EXT, EXT_ID, OUT, extensionWorker } from "./config.mjs";
 import { API, DOTCOM, DOTCOM_API, NO_NETWORK, WEB as ACME, fulfill, serve } from "./fake-github.mjs";
 
 const FROM = process.env.FROM || "v0.8.7";
@@ -73,7 +73,7 @@ for (const who of people) {
       args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`, NO_NETWORK],
     });
     await ctx.route(/^https:\/\/(github\.com|acme\.ghe\.com)\//, (route) => fulfill(route, world));
-    const sw = ctx.serviceWorkers()[0] || (await ctx.waitForEvent("serviceworker", { timeout: 15000 }));
+    const sw = await extensionWorker(ctx);
     await sw.evaluate(
       async ({ port, hosts }) => {
         const realFetch = self.fetch.bind(self);

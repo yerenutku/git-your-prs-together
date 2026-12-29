@@ -6,7 +6,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { chromium } from "playwright";
-import { EXT, OUT, useHost } from "./config.mjs";
+import { EXT, OUT, useHost, extensionWorker } from "./config.mjs";
 import { NO_NETWORK, WEB, handle } from "./fake-github.mjs";
 import { reviewersWorld } from "./stage-world.mjs";
 
@@ -44,7 +44,7 @@ await ctx.route(`${WEB}/**`, async (route) => {
 });
 
 try {
-  await useHost(ctx.serviceWorkers()[0] || (await ctx.waitForEvent("serviceworker", { timeout: 15000 })), WEB);
+  await useHost(await extensionWorker(ctx), WEB);
   const page = await ctx.newPage();
   if (process.env.DEBUG) page.on("console", (m) => /ghc-debug/.test(m.text()) && console.log("   ", m.text().slice(0, 200)));
   await page.goto(`${WEB}/acme/app/pull/50`);
@@ -142,7 +142,7 @@ try {
   check("the contributors were fetched once (GitHub's \"still computing\" answer retried)", world.contributorCalls === 2, world.contributorCalls);
 
   console.log("\nThe cached list");
-  const sw = ctx.serviceWorkers()[0] || (await ctx.waitForEvent("serviceworker", { timeout: 15000 }));
+  const sw = await extensionWorker(ctx);
   const seed = (ageMin) => sw.evaluate(([age]) => chrome.storage.local.set({ "contribWeb:acme/app@acme.ghe.com": { at: Date.now() - age * 60e3, list: [{ login: "Stale-Person", commits: 1, avatar: null }] } }), [ageMin]);
   const reopen = async () => {
     await page.goto(`${WEB}/acme/app/pull/50`);

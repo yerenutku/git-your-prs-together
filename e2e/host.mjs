@@ -10,7 +10,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { chromium } from "playwright";
-import { EXT, OUT } from "./config.mjs";
+import { EXT, OUT, extensionWorker } from "./config.mjs";
 import { API, DOTCOM, DOTCOM_API, NO_NETWORK, WEB as ACME, fulfill, serve } from "./fake-github.mjs";
 
 const ago = (min) => new Date(Date.now() - min * 60_000).toISOString();
@@ -41,7 +41,7 @@ for (const origin of [ACME, DOTCOM]) {
 }
 
 try {
-  const sw = ctx.serviceWorkers()[0] || (await ctx.waitForEvent("serviceworker", { timeout: 15000 }));
+  const sw = await extensionWorker(ctx);
   const extId = new URL(sw.url()).host;
   // The worker's GitHub requests go to the fake too. Each token it sends is noted with where it went.
   await sw.evaluate(

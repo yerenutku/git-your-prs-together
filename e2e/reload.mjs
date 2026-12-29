@@ -3,14 +3,14 @@
 import fs from "node:fs";
 import path from "node:path";
 import { chromium } from "playwright";
-import { EXT, EXT_ID, HOST, PROFILE, freshWorker, useHost } from "./config.mjs";
+import { EXT, EXT_ID, HOST, PROFILE, freshWorker, useHost, extensionWorker } from "./config.mjs";
 freshWorker();
 const ctx = await chromium.launchPersistentContext(PROFILE, {
   channel: "chromium", headless: true, viewport: { width: 1440, height: 900 },
   ignoreDefaultArgs: ["--use-mock-keychain", "--password-store=basic"],
   args: [`--disable-extensions-except=${EXT}`, `--load-extension=${EXT}`],
 });
-await useHost(ctx.serviceWorkers()[0] || (await ctx.waitForEvent("serviceworker", { timeout: 15000 })), HOST);
+await useHost(await extensionWorker(ctx), HOST);
 const cdpErrors = [];
 const page = await ctx.newPage();
 const cdp = await ctx.newCDPSession(page);

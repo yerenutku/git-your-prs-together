@@ -44,6 +44,19 @@ export function freshWorker() {
   fs.rmSync(path.join(PROFILE, "Default", "Service Worker"), { recursive: true, force: true });
 }
 
+// The extension's background worker, once its chrome.* APIs are bound. A worker caught right as the extension installs
+// can lack them for a moment (chrome.notifications undefined), which failed e2e:upgrade and e2e:notify now and then on CI.
+export async function extensionWorker(ctx) {
+  const sw = ctx.serviceWorkers()[0] || (await ctx.waitForEvent("serviceworker", { timeout: 15000 }));
+  await sw.evaluate(async () => {
+    for (const start = Date.now(); !(chrome.notifications && chrome.storage && chrome.alarms); ) {
+      if (Date.now() - start > 10000) throw new Error("the extension's worker never got its chrome.* APIs");
+      await new Promise((r) => setTimeout(r, 50));
+    }
+  });
+  return sw;
+}
+
 // Add a GitHub to the extension's list, the way the options page does (github.com is always on it), and wait until its
 // page scripts are registered there (before any page opens). `web` is like "https://acme.ghe.com".
 export async function useHost(sw, web) {
